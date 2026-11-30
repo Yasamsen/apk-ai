@@ -60,9 +60,9 @@ export default async function handler(req, res) {
     }
   }
 
-  // Gerbang key: aktif otomatis jika APP_ACCESS_KEY atau APP_VIP_KEY diisi di Vercel.
+  // Gerbang key: aktif otomatis jika APP_ACCESS_KEY diisi di Vercel.
   let keyEndpoint = '';
-  if (String(process.env.APP_ACCESS_KEY || '').trim() || String(process.env.APP_VIP_KEY || '').trim()) {
+  if (String(process.env.APP_ACCESS_KEY || '').trim()) {
     keyEndpoint = process.env.KEY_ENDPOINT || '';
     if (!keyEndpoint) {
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();

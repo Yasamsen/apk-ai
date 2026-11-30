@@ -1,9 +1,8 @@
 // OCR di server: menerima gambar dari APK (base64), mengembalikan teks yang terbaca.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize } from './_tier.js';
-
 const WINDOW_MS = 60_000;
+const MAX_PER_WINDOW = 12;          // permintaan per IP per menit (best-effort, per instance)
 const MAX_IMAGE_CHARS = 4_000_000;  // ~3 MB data base64 (batas body Vercel 4,5 MB)
 const hits = new Map();
 
@@ -12,7 +11,7 @@ const PROMPT =
   'Pertahankan urutan baca dan baris baru. Jangan menerjemahkan, merangkum, atau menambah komentar. ' +
   'Jika tidak ada teks sama sekali, balas persis: [TIDAK ADA TEKS]';
 
-function limited(ip, max) {
+function limited(ip) {
   const now = Date.now();
   if (hits.size > 2000) {
     for (const [key, list] of hits) if (!list.some(t => now - t < WINDOW_MS)) hits.delete(key);
@@ -20,7 +19,7 @@ function limited(ip, max) {
   const recent = (hits.get(ip) || []).filter(t => now - t < WINDOW_MS);
   recent.push(now);
   hits.set(ip, recent);
-  return recent.length > max;
+  return recent.length > MAX_PER_WINDOW;
 }
 
 export default async function handler(req, res) {
@@ -30,16 +29,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Gunakan metode POST.' });
   }
 
-  const auth = authorize(req, res, 'ocr');
-  if (!auth) return;
-
   const useGemini = Boolean(process.env.GEMINI_API_KEY);
   const apiKey = useGemini ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
   const providerName = useGemini ? 'Gemini' : 'OpenAI';
   if (!apiKey) return res.status(500).json({ error: 'Layanan AI belum dikonfigurasi di server.' });
 
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-  if (limited(`${auth.tier}:${ip}`, auth.plan.perMin)) return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+  if (limited(ip)) return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
 
   let body = req.body;
   if (typeof body === 'string') {

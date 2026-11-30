@@ -16,88 +16,16 @@
     if (t.length < 25) return false;
     var optLines = (t.match(/(^|\n)\s*\(?[A-Ea-e][\.\)\:]\s*\S/g) || []).length;
     if (optLines >= 2) return true;
-    // Kata penanda soal, termasuk soal bacaan ("Petunjuk A ... alinea terakhir ... sebanyak ...").
-    var hasQ = /\?|soal|pertanyaan|question|pilih|pernyataan|statement|petunjuk|bacaan|alinea|paragraf|teks di atas|manakah|berapa|sebanyak|yang benar|yang tepat|\.\.\.|\u2026/i.test(t);
+    var hasQ = /\?|soal|pertanyaan|question|pilih|pernyataan|statement/i.test(t);
     var controls = document.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio],[role=option]').length;
     if (controls >= 2 && hasQ) return true;
-    // Opsi dari elemen biasa (tanpa radio / tanpa huruf A. B.): hitung elemen bergaya opsi yang terlihat.
-    if (hasQ) {
-      var cands = document.querySelectorAll('label,li,[class*=option],[class*=opsi],[class*=choice],[class*=answer],[class*=jawab],[class*=pilihan]');
-      var seen = 0;
-      for (var k = 0; k < cands.length && seen < 3; k++) {
-        var c = cands[k], tx = (c.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!tx || tx.length > 250) continue;
-        var r = c.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) seen++;
-      }
-      if (seen >= 3) return true;
-    }
     var tf = (/\bbenar\b/i.test(t) && /\bsalah\b/i.test(t)) || (/\btrue\b/i.test(t) && /\bfalse\b/i.test(t));
     return tf && hasQ;
   }
 
-  // Teks yang benar-benar tampil (bukan soal lain yang disembunyikan carousel/slide di luar layar,
-  // opacity 0, display:none, atau aria-hidden). Arah vertikal tidak dibatasi agar soal yang
-  // tersusun ke bawah tetap terbaca semua.
-  function visibleText() {
-    try {
-      var cache = new Map();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
-      function shown(e) {
-        if (!e || e === document.documentElement) return true;
-        if (cache.has(e)) return cache.get(e);
-        var ok = true;
-        try {
-          var cs = window.getComputedStyle(e);
-          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0 ||
-              e.getAttribute('aria-hidden') === 'true') ok = false;
-        } catch (er) {}
-        if (ok) ok = shown(e.parentElement);
-        cache.set(e, ok);
-        return ok;
-      }
-      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-      var out = '', prevTop = null, prevEl = null, n, count = 0, rg = document.createRange();
-      while ((n = walker.nextNode()) && out.length < 7000 && count++ < 6000) {
-        var v = n.nodeValue;
-        if (!v || !/\S/.test(v)) continue;
-        var el = n.parentElement;
-        var tag = el && el.tagName;
-        if (!el || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || !shown(el)) continue;
-        rg.selectNodeContents(n);
-        var r = rg.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) continue;
-        if (vw && (r.right <= 0 || r.left >= vw)) continue;
-        var t = v.replace(/\s+/g, ' ').trim();
-        if (!t) continue;
-        if (out) out += (prevEl !== el && prevTop !== null && Math.abs(r.top - prevTop) > 2) ? '\n' : ' ';
-        out += t; prevTop = r.top; prevEl = el;
-      }
-      return out.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 7000);
-    } catch (e) { return ''; }
-  }
-
-  // Tombol "lanjut" yang terlihat & aktif (null bila belum ada / masih nonaktif).
-  function findNext() {
-    var cands = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
-    for (var i = 0; i < cands.length; i++) {
-      var c = cands[i];
-      var t = String(c.tagName === 'INPUT' ? c.value : c.textContent).replace(/\s+/g, ' ').trim();
-      if (!t || t.length > 30) continue;
-      if (c.disabled || c.getAttribute('aria-disabled') === 'true' || /(^|\s)disabled(\s|$)/.test(c.className || '')) continue;
-      var r = c.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) continue;
-      if (/^(lanjut|lanjutkan|continue|>|>>|\u203a|\u00bb|\u2192)$/i.test(t) || /(next|selanjutnya|berikutnya)/i.test(t)) return c;
-    }
-    return null;
-  }
-
   window.__w2aScan = function () {
     var t = pageText();
-    var checked = document.querySelectorAll('input[type=radio]:checked,input[type=checkbox]:checked,[aria-checked=true]').length;
-    var v = visibleText();
-    return { quiz: looksLikeQuiz(t), text: t, vis: v, vq: v.length >= 25 && looksLikeQuiz(v),
-             nextReady: !!findNext(), checked: checked };
+    return { quiz: looksLikeQuiz(t), text: t };
   };
 
   function findQuestionNode(qn) {
@@ -199,11 +127,19 @@
   // Dipanggil saat pengguna mengetuk "Soal berikutnya" di panel: menekan SATU tombol lanjut di halaman.
   window.__w2aNext = function () {
     try {
-      var c = findNext();
-      if (c) {
-        try { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-        fireClick(c);
-        return 'ok';
+      var cands = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
+      for (var i = 0; i < cands.length; i++) {
+        var c = cands[i];
+        var t = String(c.tagName === 'INPUT' ? c.value : c.textContent).replace(/\s+/g, ' ').trim();
+        if (!t || t.length > 30) continue;
+        if (c.disabled || c.getAttribute('aria-disabled') === 'true') continue;
+        var r = c.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        if (/^(lanjut|lanjutkan|continue|>|>>|\u203a|\u00bb|\u2192)$/i.test(t) || /(next|selanjutnya|berikutnya)/i.test(t)) {
+          try { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+          fireClick(c);
+          return 'ok';
+        }
       }
     } catch (e) {}
     return 'notfound';
