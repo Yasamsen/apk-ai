@@ -418,9 +418,9 @@ jobs:
                   FrameLayout rootLayout = new FrameLayout(this);
                   rootLayout.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                   setContentView(rootLayout);
-                  if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty()) setupAssistant(rootLayout);
+                  rootRef = rootLayout;
                   addDeveloperWatermark(rootLayout);
-                  if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty() && !PANEL_URL.isEmpty()) setupPanelWeb(rootLayout);
+                  // Tombol Y dan panel AI baru dibuat setelah key diterima (lihat startWeb).
                   prefetchRemoteScripts();
                   beginAccess(rootLayout, savedInstanceState);
                   if (savedInstanceState == null) showSplash(rootLayout);
@@ -457,9 +457,19 @@ jobs:
                   }
               }
               // ===== Gerbang key akses =====
+              private FrameLayout rootRef;
+              private boolean assistantStarted = false;
+              private void startAssistantUi() {
+                  if (assistantStarted || rootRef == null) return;
+                  assistantStarted = true;
+                  if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty()) setupAssistant(rootRef);
+                  if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty() && !PANEL_URL.isEmpty()) setupPanelWeb(rootRef);
+              }
+
               private void startWeb() {
                   if (webStarted) return;
                   webStarted = true;
+                  startAssistantUi();
                   if (pendingState != null) webView.restoreState(pendingState);
                   else webView.loadUrl(startUrl);
                   pendingState = null;
