@@ -125,7 +125,9 @@
 
 <div class="tools" id="tools">
   <button class="chip pri" id="btnScan">Scan soal</button>
+  <button class="chip" id="btnAuto">Auto scan: ON</button>
   <button class="chip" id="btnNext">Soal berikutnya →</button>
+  <button class="chip pri" id="btnRun">Jalankan otomatis ▶</button>
   <button class="chip" id="btnOcr">Salin teks layar</button>
 </div>
 
@@ -152,11 +154,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var msgs = $('msgs'), input = $('input'), sendBtn = $('send');
   var history = [], busy = false, isOpen = false;
-  // Pemindaian hanya berjalan saat tombol Scan soal ditekan.
+  var auto = true;
+  try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {}
   var scanBusy = false, pendingManual = false, scanGuard = null, lastHash = 0, lastAt = 0;
   var scanCards = [];
-  // Sesi pemindaian beruntun: mengumpulkan hasil dari setiap halaman yang dibuka.
-  // Perpindahan halaman tetap dilakukan pengguna; tidak memilih/mengirim jawaban otomatis.
+  // batchMode hanya aktif saat 'Jalankan otomatis' (kartu dikumpulkan & soal yang sama tidak diproses ulang).
+  // 'Scan soal' biasa tidak memakainya: sekali pindai, jawaban diketuk manual.
   var batchMode = false, batchSeen = Object.create(null), batchTotal = 0;
   // Mode otomatis: scan -> pilih jawaban (__w2aPick) -> soal berikutnya (__w2aNext) -> ulangi.
   // Berhenti sendiri bila AI kurang yakin, soal isian, tidak ada soal baru, atau batas RUN_MAX tercapai.
@@ -322,7 +325,7 @@
     });
     if (runMode) runChain(items);
     if (!isOpen) {
-      H.toast(batchMode ? ('Terkumpul ' + batchTotal + ' soal. Buka soal berikutnya untuk memindai lagi.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
+      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
       H.badge(String(batchMode ? batchTotal : shown));
     }
   }
@@ -396,7 +399,6 @@
     clearTimeout(runWatch); clearInterval(runPoll);
     runMode = false; chainBusy = false; batchMode = false; runWaiting = false; runReady = null;
     $('btnRun').textContent = 'Jalankan otomatis ▶';
-    $('btnScan').textContent = 'Scan soal';
     add(msg + ' (' + runCount + ' soal diproses)', 'a');
     H.toast(msg);
   }
@@ -492,10 +494,12 @@
   window.Yasam = {
     onPageText: onPageText,
     onPageLoaded: function () {
-      // Tidak memindai otomatis saat halaman dibuka.
+      if (batchMode) setTimeout(function () { scan(false); }, 900);
+      else if (auto) setTimeout(function () { scan(false); }, 1800);
     },
     onContentChanged: function () {
-      // Tidak memindai otomatis saat konten berubah.
+      if (batchMode) scan(false);
+      else if (auto) scan(false);
     },
     onImage: function (b64, mime, label) { ocr(b64, mime, label); },
     onImageError: function (msg) { add(msg || 'Gambar tidak bisa dibaca.', 'a'); },
@@ -504,10 +508,26 @@
   };
 
   /* ---------- Tombol ---------- */
+  function refreshAuto() { $('btnAuto').textContent = 'Auto scan: ' + (auto ? 'ON' : 'OFF'); }
+  // Scan soal manual: satu kali pindai, jawaban muncul sebagai kartu; opsi diketuk sendiri oleh pengguna.
   $('btnScan').addEventListener('click', function () {
-    batchMode = false;
+    if (runMode) { stopRun('Dihentikan.'); return; }
     lastHash = 0;
     scan(true);
+  });
+  $('btnRun').addEventListener('click', function () {
+    if (runMode) { stopRun('Dihentikan.'); return; }
+    runMode = true; batchMode = true; chainBusy = false;
+    batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;
+    $('btnRun').textContent = 'Stop ■';
+    add('Mode otomatis aktif: scan → pilih jawaban → soal berikutnya. Ketuk Stop kapan saja. Tombol Kirim/Selesai tidak ditekan otomatis.', 'a');
+    scan(true);
+  });
+  $('btnAuto').addEventListener('click', function () {
+    auto = !auto;
+    try { localStorage.setItem('yasam_auto', auto ? '1' : '0'); } catch (e) {}
+    refreshAuto();
+    H.toast(auto ? 'Auto scan aktif' : 'Auto scan dimatikan');
   });
   $('btnNext').addEventListener('click', function () { lastAt = 0; lastHash = 0; H.next(); });
   $('btnOcr').addEventListener('click', function () { H.captureScreen(); });
@@ -527,6 +547,7 @@
   });
   input.addEventListener('blur', function () { document.body.classList.remove('typing'); });
 
+  refreshAuto();
   greet();
 })();
 </script>
