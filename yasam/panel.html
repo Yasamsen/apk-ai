@@ -166,6 +166,7 @@
   // Tidak pernah menekan tombol Kirim/Selesai: kirim akhir tetap dilakukan pengguna.
   var RUN_MAX = 100, RUN_MIN_CONF = 0.6, WAIT_PICK = 900, WAIT_NEXT = 9000;
   var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
+  var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
 
@@ -267,6 +268,15 @@
     }
     if (runMode && chainBusy) { scanBusy = false; return; }
     var h = hash(text);
+    if (runMode && runWaiting) {
+      if (h === runPrev) {
+        // Halaman belum berganti: coba tekan lanjut lagi (tombol bisa baru aktif / halaman lambat), maks 2 kali.
+        var age = Date.now() - runNextAt;
+        if (runRetry < 2 && age > 3500 * (runRetry + 1)) { runRetry++; H.next(); }
+        scanBusy = false; return;
+      }
+      runWaiting = false; clearInterval(runPoll); clearTimeout(runWatch);
+    }
     if ((!manual && h === lastHash) || (batchMode && batchSeen[h])) { scanBusy = false; return; }
     clearTimeout(runWatch);
     lastHash = h; lastAt = Date.now();
@@ -370,8 +380,8 @@
   }
 
   function stopRun(msg) {
-    clearTimeout(runWatch);
-    runMode = false; chainBusy = false; batchMode = false;
+    clearTimeout(runWatch); clearInterval(runPoll);
+    runMode = false; chainBusy = false; batchMode = false; runWaiting = false;
     $('btnRun').textContent = 'Jalankan otomatis ▶';
     $('btnScan').textContent = 'Scan soal';
     add(msg + ' (' + runCount + ' soal diproses)', 'a');
@@ -393,6 +403,7 @@
     if (!picks.length) { stopRun('Berhenti: tidak ada soal yang bisa dijawab.'); return; }
     if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
     chainBusy = true;
+    var curHash = lastHash;
     var n = 0;
     (function step() {
       if (!runMode) return;
@@ -403,14 +414,17 @@
         return;
       }
       runCount += picks.length;
-      lastAt = 0; lastHash = 0;
+      add('Soal ' + runCount + ': dipilih → lanjut…', 'a');
       H.next();
-      // beri waktu halaman berganti, lalu izinkan scan soal baru
-      setTimeout(function () { chainBusy = false; scan(false); }, 1500);
+      runPrev = curHash; runNextAt = Date.now(); runRetry = 0; runWaiting = true;
+      chainBusy = false;
+      // Polling: cek tiap 1,2 detik sampai halaman benar-benar berganti.
+      clearInterval(runPoll);
+      runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 1200);
       clearTimeout(runWatch);
       runWatch = setTimeout(function () {
-        if (runMode) stopRun('Selesai atau tombol berikutnya tidak ditemukan. Periksa halaman, lalu kirim sendiri.');
-      }, WAIT_NEXT + 1500);
+        if (runMode) stopRun('Halaman tidak berganti setelah menekan lanjut. Mungkin soal terakhir, jawaban belum terpilih, atau tombol berikutnya tidak dikenali. Periksa halaman lalu lanjutkan/kirim sendiri.');
+      }, 14000);
     })();
   }
 
