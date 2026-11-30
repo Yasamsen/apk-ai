@@ -152,9 +152,11 @@
   var API = location.origin + '/api/';
   // Tingkatan akses dari aplikasi: 'vip' = fitur penuh; 'user' = hanya Scan soal manual (dengan antrean).
   // Pembatasan sebenarnya dipaksa di server (key dikirim di header); ini hanya untuk tampilan.
-  var TIER = H.tier ? String(H.tier() || 'user') : (window.YasamHost ? 'user' : 'vip');
-  var VIP = TIER === 'vip';
-  var KEY = H.key ? String(H.key() || '') : '';
+  // Panel dimuat APK sebelum pengguna memasukkan key, jadi tier & key dibaca ulang setiap dipakai (applyTier).
+  var TIER = 'user', VIP = false, KEY = '';
+  function readTier() {
+    return H.tier ? String(H.tier() || 'user') : (window.YasamHost ? 'user' : 'vip');
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   var msgs = $('msgs'), input = $('input'), sendBtn = $('send');
@@ -199,6 +201,7 @@
   }
 
   function post(path, body) {
+    KEY = H.key ? String(H.key() || '') : '';
     return fetch(API + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Yasam-Key': KEY },
@@ -218,10 +221,20 @@
     else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
   }
 
-  if (!VIP) {
-    auto = false;
-    ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
-    var row = document.querySelector('.inputrow'); if (row) row.style.display = 'none';
+  var greeted = null;
+  function applyTier() {
+    var t = readTier();
+    KEY = H.key ? String(H.key() || '') : '';
+    if (t === TIER && greeted === t) return;
+    TIER = t; VIP = t === 'vip';
+    var show = VIP ? '' : 'none';
+    ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    var row = document.querySelector('.inputrow'); if (row) row.style.display = show;
+    if (!VIP) auto = false;
+    else { try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {} }
+    if (typeof refreshAuto === 'function') refreshAuto();
+    if (greeted !== null && greeted !== t) { msgs.textContent = ''; scanCards = []; history = []; }
+    if (greeted !== t) { greeted = t; greet(); }
   }
 
   function resetChat() {
@@ -263,6 +276,7 @@
   }
 
   function scan(manual) {
+    applyTier();
     if (scanBusy) { if (manual) H.toast('Sedang memindai...'); return; }
     if (!manual && Date.now() - lastAt < (runMode ? 300 : 1200)) return;
     scanBusy = true; pendingManual = manual;
@@ -507,6 +521,7 @@
   window.Yasam = {
     onPageText: onPageText,
     onPageLoaded: function () {
+      applyTier();
       if (batchMode) setTimeout(function () { scan(false); }, 400);
       else if (auto) setTimeout(function () { scan(false); }, 1800);
     },
@@ -516,7 +531,7 @@
     },
     onImage: function (b64, mime, label) { ocr(b64, mime, label); },
     onImageError: function (msg) { add(msg || 'Gambar tidak bisa dibaca.', 'a'); },
-    onOpen: function () { isOpen = true; H.badge(''); scrollDown(); },
+    onOpen: function () { applyTier(); isOpen = true; H.badge(''); scrollDown(); },
     onClose: function () { isOpen = false; }
   };
 
@@ -562,7 +577,7 @@
   input.addEventListener('blur', function () { document.body.classList.remove('typing'); });
 
   refreshAuto();
-  greet();
+  applyTier();
 })();
 </script>
 </body>
