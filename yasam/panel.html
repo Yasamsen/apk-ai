@@ -169,6 +169,7 @@
   var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
   var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
   var runReady = null; // {since, minAt, prev} saat menunggu tombol lanjut aktif
+  var runChecked = 0;  // jumlah jawaban terpilih sebelum lanjut (untuk mendeteksi reset pilihan)
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
 
@@ -263,6 +264,8 @@
     var manual = pendingManual;
     var text = (o && o.text) || '';
     var quiz = !!(o && o.quiz);
+    // Pakai hanya teks yang terlihat (carousel: soal lain disembunyikan, teks halaman penuh tidak berubah).
+    if (o && o.vq && o.vis) { text = o.vis; quiz = true; }
     if (text.length < 20 || (!manual && !quiz)) {
       scanBusy = false;
       if (manual) add('Tidak ada soal yang terdeteksi di halaman ini.', 'a');
@@ -271,6 +274,7 @@
     if (runMode && runReady) {
       scanBusy = false;
       var now = Date.now();
+      if (o && typeof o.checked === 'number') runChecked = o.checked;
       var okReady = (o && o.nextReady === false) ? false : true; // skrip lama: anggap siap
       if ((okReady && now >= runReady.minAt) || now - runReady.since > READY_MAX) fireNext();
       return;
@@ -278,6 +282,9 @@
     if (runMode && chainBusy) { scanBusy = false; return; }
     var h = hash(text);
     if (runMode && runWaiting) {
+      // Teks sama tapi pilihan jawaban ter-reset = soal sudah berganti (mis. soal berisi teks identik).
+      var reset = (h === runPrev) && runChecked > 0 && o && o.checked === 0 && (Date.now() - runNextAt) > 1000;
+      if (reset) { delete batchSeen[h]; lastHash = 0; runPrev = h + 1; }
       if (h === runPrev) {
         // Halaman belum berganti: coba tekan lanjut lagi (tombol bisa baru aktif / halaman lambat), maks 2 kali.
         var age = Date.now() - runNextAt;

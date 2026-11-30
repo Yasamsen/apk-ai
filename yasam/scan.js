@@ -23,6 +23,47 @@
     return tf && hasQ;
   }
 
+  // Teks yang benar-benar tampil (bukan soal lain yang disembunyikan carousel/slide di luar layar,
+  // opacity 0, display:none, atau aria-hidden). Arah vertikal tidak dibatasi agar soal yang
+  // tersusun ke bawah tetap terbaca semua.
+  function visibleText() {
+    try {
+      var cache = new Map();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      function shown(e) {
+        if (!e || e === document.documentElement) return true;
+        if (cache.has(e)) return cache.get(e);
+        var ok = true;
+        try {
+          var cs = window.getComputedStyle(e);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0 ||
+              e.getAttribute('aria-hidden') === 'true') ok = false;
+        } catch (er) {}
+        if (ok) ok = shown(e.parentElement);
+        cache.set(e, ok);
+        return ok;
+      }
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      var out = '', prevTop = null, prevEl = null, n, count = 0, rg = document.createRange();
+      while ((n = walker.nextNode()) && out.length < 7000 && count++ < 6000) {
+        var v = n.nodeValue;
+        if (!v || !/\S/.test(v)) continue;
+        var el = n.parentElement;
+        var tag = el && el.tagName;
+        if (!el || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || !shown(el)) continue;
+        rg.selectNodeContents(n);
+        var r = rg.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        if (vw && (r.right <= 0 || r.left >= vw)) continue;
+        var t = v.replace(/\s+/g, ' ').trim();
+        if (!t) continue;
+        if (out) out += (prevEl !== el && prevTop !== null && Math.abs(r.top - prevTop) > 2) ? '\n' : ' ';
+        out += t; prevTop = r.top; prevEl = el;
+      }
+      return out.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 7000);
+    } catch (e) { return ''; }
+  }
+
   // Tombol "lanjut" yang terlihat & aktif (null bila belum ada / masih nonaktif).
   function findNext() {
     var cands = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
@@ -41,7 +82,9 @@
   window.__w2aScan = function () {
     var t = pageText();
     var checked = document.querySelectorAll('input[type=radio]:checked,input[type=checkbox]:checked,[aria-checked=true]').length;
-    return { quiz: looksLikeQuiz(t), text: t, nextReady: !!findNext(), checked: checked };
+    var v = visibleText();
+    return { quiz: looksLikeQuiz(t), text: t, vis: v, vq: v.length >= 25 && looksLikeQuiz(v),
+             nextReady: !!findNext(), checked: checked };
   };
 
   function findQuestionNode(qn) {
