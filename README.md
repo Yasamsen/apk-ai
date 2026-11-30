@@ -110,7 +110,7 @@ Jika asisten AI aktif, panel AI punya tombol **Scan soal** dan sakelar **Auto sc
 - Gunakan untuk latihan dan belajar. Jangan dipakai pada ujian yang melarang bantuan alat.
 
 ## Tombol "Soal berikutnya"
-Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Pemilihan jawaban dan perpindahan soal tetap dilakukan pengguna satu per satu.
+Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Untuk menjalankan semuanya berurutan, ketuk **Jalankan otomatis ▶**: panel memindai soal, memilih jawaban saran AI lewat `__w2aPick`, menekan tombol lanjut lewat `__w2aNext`, lalu mengulang. Otomatis berhenti jika AI kurang yakin (< 0.6), soal isian, tidak ada soal baru dalam ±10 detik, atau mencapai 100 soal; ketuk **Stop ■** kapan saja. Tombol Kirim/Selesai tidak pernah ditekan otomatis. Hanya `yasam/panel.html` yang berubah, jadi cukup deploy ulang Vercel tanpa build APK baru.
 
 ## Key akses sebelum masuk aplikasi
 APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
