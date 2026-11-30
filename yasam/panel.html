@@ -32,6 +32,9 @@
   }
   .ttl{flex:1;min-width:0}
   .ttl b{display:block;font-size:16px;line-height:1.15;white-space:nowrap}
+  .tb{display:inline-block;vertical-align:middle;margin-left:6px;padding:1px 7px;border-radius:8px;font-size:10px;font-weight:800;letter-spacing:.5px;background:#2B2F5C;color:#C9CDF5}
+  .tb.vip{background:linear-gradient(90deg,#F59E0B,#FDE68A);color:#3B2A00}
+  .tb.usr{background:#0E7490;color:#E0F2FE}
   .ttl small{display:block;font-size:10.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ttl small i{color:#34D399;font-style:normal}
   .ib{
@@ -111,7 +114,7 @@
 <body>
 <header>
   <div class="avatar">Y</div>
-  <div class="ttl"><b>Yasam AI</b><small><i>●</i> online · by YasamDev · v3</small></div>
+  <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v4</small></div>
   <button class="ib" id="btnHide" aria-label="Sembunyikan">
     <svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.1A9.8 9.8 0 0112 5c5 0 9 4.5 10 7a11 11 0 01-3.2 4.2M6.1 6.1A11 11 0 002 12c1 2.5 5 7 10 7a9.7 9.7 0 004.1-.9"/></svg>
   </button>
@@ -227,6 +230,7 @@
     KEY = H.key ? String(H.key() || '') : '';
     if (t === TIER && greeted === t) return;
     TIER = t; VIP = t === 'vip';
+    var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
     var show = VIP ? '' : 'none';
     ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
     // Kolom tanya tersedia untuk VIP dan user biasa (user biasa dengan antrean).
