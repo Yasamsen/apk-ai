@@ -214,6 +214,10 @@ jobs:
               private static final String AI_ENDPOINT = "__AI_ENDPOINT__";
               private static final String KEY_ENDPOINT = "__KEY_ENDPOINT__";
               private static final String KEY_PREFS = "web2apk_access";
+              // Tingkatan akses dari server: "vip" (penuh) atau "user" (scan manual saja). Hanya di memori.
+              private volatile String accessKey = "";
+              private volatile String accessTier = "user";
+              private boolean isVip() { return "vip".equals(accessTier); }
               private View keyGate;
               private EditText keyInput;
               private TextView keyStatus;
@@ -463,7 +467,7 @@ jobs:
 
               private void beginAccess(final FrameLayout root, Bundle state) {
                   pendingState = state;
-                  if (KEY_ENDPOINT == null || KEY_ENDPOINT.isEmpty()) { startWeb(); return; }
+                  if (KEY_ENDPOINT == null || KEY_ENDPOINT.isEmpty()) { accessTier = "vip"; startWeb(); return; }
                   // Selalu minta key setiap aplikasi dibuka; hapus key lama dari versi sebelumnya.
                   getSharedPreferences(KEY_PREFS, MODE_PRIVATE).edit().remove("key").apply();
                   showKeyGate(root);
@@ -565,7 +569,16 @@ jobs:
                           body.put("key", key);
                           try (OutputStream os = conn.getOutputStream()) { os.write(body.toString().getBytes("UTF-8")); }
                           int code = conn.getResponseCode();
-                          if (code == 200) result = "ok";
+                          if (code == 200) {
+                              result = "ok";
+                              String tier = "user";
+                              try (InputStream is = conn.getInputStream()) {
+                                  JSONObject jo = new JSONObject(new String(readBytes(is, 4096), "UTF-8"));
+                                  tier = "vip".equals(jo.optString("tier", "user")) ? "vip" : "user";
+                              } catch (Exception ignored) { }
+                              accessKey = key;
+                              accessTier = tier;
+                          }
                           else if (code == 401) result = "bad";
                           else if (code == 429) result = "limit";
                       } catch (Exception e) {
@@ -860,6 +873,8 @@ jobs:
 
               // Jembatan yang boleh dipanggil panel dari server (hanya panel, bukan website tujuan).
               private final class PanelBridge {
+                  @JavascriptInterface public String tier() { return accessTier; }
+                  @JavascriptInterface public String key() { return accessKey; }
                   @JavascriptInterface public void scanText() { runOnUiThread(() -> pushPageText()); }
                   @JavascriptInterface public void pick(final String q, final String text, final String key) { runOnUiThread(() -> pickOnPage(q, text, key)); }
                   @JavascriptInterface public void next() { runOnUiThread(() -> goNext()); }
@@ -1256,6 +1271,7 @@ jobs:
                           conn.setReadTimeout(60000);
                           conn.setDoOutput(true);
                           conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                          conn.setRequestProperty("X-Yasam-Key", accessKey);
                           byte[] body = new JSONObject().put("messages", messages).toString().getBytes("UTF-8");
                           try (OutputStream out = conn.getOutputStream()) { out.write(body); }
                           int code = conn.getResponseCode();
@@ -1420,6 +1436,7 @@ jobs:
                           conn.setReadTimeout(60000);
                           conn.setDoOutput(true);
                           conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                          conn.setRequestProperty("X-Yasam-Key", accessKey);
                           byte[] body = new JSONObject().put("text", text).toString().getBytes("UTF-8");
                           try (OutputStream out = conn.getOutputStream()) { out.write(body); }
                           int code = conn.getResponseCode();
@@ -1638,6 +1655,7 @@ jobs:
               }
 
               private void startImageOcr(final String imageUrl) {
+                  if (!isVip()) { toast("Salin teks dari foto khusus VIP."); return; }
                   ocrLabel = "foto";
                   toast("Membaca teks dari foto...");
                   if (imageUrl.startsWith("blob:")) {
@@ -1729,6 +1747,7 @@ jobs:
               }
 
               private void startScreenOcr() {
+                  if (!isVip()) { toast("Salin teks layar khusus VIP."); return; }
                   ocrLabel = "layar";
                   Bitmap shot = captureWebView();
                   if (shot == null) { toast("Tidak bisa mengambil tampilan layar"); return; }
