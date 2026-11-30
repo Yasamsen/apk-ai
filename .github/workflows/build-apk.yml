@@ -234,6 +234,10 @@ jobs:
               private volatile boolean awaitingBlobOcr = false;
               private boolean aiHidden = false;
               private android.animation.ObjectAnimator wmAnim, fabAnim, splashRingAnim;
+              private WebView panelWeb;
+              private boolean panelOpen = false, panelLoaded = false;
+              private String ocrLabel = "foto";
+              private Bitmap lastOcrBitmap;
               private final class BlobDownloadBridge {
                   @JavascriptInterface public void saveBlob(String dataUrl, String requestedName, String requestedMime) {
                       new Thread(() -> {
@@ -412,6 +416,8 @@ jobs:
                   setContentView(rootLayout);
                   if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty()) setupAssistant(rootLayout);
                   addDeveloperWatermark(rootLayout);
+                  if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty() && !PANEL_URL.isEmpty()) setupPanelWeb(rootLayout);
+                  prefetchRemoteScripts();
                   beginAccess(rootLayout, savedInstanceState);
                   if (savedInstanceState == null) showSplash(rootLayout);
               }
@@ -458,9 +464,9 @@ jobs:
               private void beginAccess(final FrameLayout root, Bundle state) {
                   pendingState = state;
                   if (KEY_ENDPOINT == null || KEY_ENDPOINT.isEmpty()) { startWeb(); return; }
+                  // Selalu minta key setiap aplikasi dibuka; hapus key lama dari versi sebelumnya.
+                  getSharedPreferences(KEY_PREFS, MODE_PRIVATE).edit().remove("key").apply();
                   showKeyGate(root);
-                  String saved = getSharedPreferences(KEY_PREFS, MODE_PRIVATE).getString("key", "");
-                  if (saved != null && !saved.isEmpty()) verifyKey(saved);
               }
 
               private void showKeyGate(FrameLayout root) {
@@ -575,7 +581,6 @@ jobs:
               private void onKeyResult(String key, String result) {
                   keyBusy = false;
                   if ("ok".equals(result)) {
-                      getSharedPreferences(KEY_PREFS, MODE_PRIVATE).edit().putString("key", key).apply();
                       try {
                           InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                           if (imm != null && keyInput != null) imm.hideSoftInputFromWindow(keyInput.getWindowToken(), 0);
@@ -744,6 +749,132 @@ jobs:
               }
               // ===== Akhir splash =====
 
+              // ===== Panel Yasam AI dari server =====
+              private String fetchText(String url) {
+                  HttpURLConnection conn = null;
+                  try {
+                      conn = (HttpURLConnection) new URL(url).openConnection();
+                      conn.setConnectTimeout(8000);
+                      conn.setReadTimeout(10000);
+                      conn.setUseCaches(false);
+                      if (conn.getResponseCode() != 200) return null;
+                      return readAll(conn.getInputStream());
+                  } catch (Exception e) {
+                      android.util.Log.e("Web2APK", "Unduh skrip server gagal: " + url, e);
+                      return null;
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                  }
+              }
+
+              // Skrip scan & salin teks diambil dari server supaya bisa diperbarui tanpa build ulang.
+              // Jika gagal, skrip bawaan di dalam APK tetap dipakai.
+              private void prefetchRemoteScripts() {
+                  if (REMOTE_BASE.isEmpty()) return;
+                  new Thread(() -> {
+                      String scan = fetchText(REMOTE_BASE + "/yasam/scan.js");
+                      if (scan != null && scan.contains("__w2aScan") && scan.contains("__w2aNext")) remoteScanScript = scan;
+                      String unlock = fetchText(REMOTE_BASE + "/yasam/unlock.js");
+                      if (unlock != null && unlock.contains("__w2aUnlock")) remoteUnlockScript = unlock;
+                  }).start();
+              }
+
+              private void sendToPanel(String fn, String argJson) {
+                  if (panelWeb == null) return;
+                  panelWeb.evaluateJavascript("window.Yasam&&window.Yasam." + fn + "&&window.Yasam." + fn + "(" + argJson + ")", null);
+              }
+
+              private void pushPageText() {
+                  String js = loadScanScript();
+                  if (webView == null || js.isEmpty()) { sendToPanel("onPageText", "null"); return; }
+                  webView.evaluateJavascript(js + "\n;window.__w2aScan();", value -> sendToPanel("onPageText", value == null ? "null" : value));
+              }
+
+              private void updatePanelMargins(int rootH) {
+                  if (panelWeb == null) return;
+                  FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panelWeb.getLayoutParams();
+                  int top = Math.max(dp(28), rootH - dp(560));
+                  if (lp.topMargin != top) { lp.topMargin = top; panelWeb.setLayoutParams(lp); }
+              }
+
+              private void setupPanelWeb(final FrameLayout root) {
+                  panelWeb = new WebView(this);
+                  panelWeb.setBackgroundColor(Color.TRANSPARENT);
+                  WebSettings ps = panelWeb.getSettings();
+                  ps.setJavaScriptEnabled(true);
+                  ps.setDomStorageEnabled(true);
+                  panelWeb.addJavascriptInterface(new PanelBridge(), "YasamHost");
+                  panelWeb.setWebViewClient(new WebViewClient() {
+                      @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          // Panel hanya boleh membuka halaman dari server sendiri.
+                          return !request.getUrl().toString().startsWith(REMOTE_BASE + "/");
+                      }
+                      @Override public void onPageFinished(WebView view, String url) {
+                          super.onPageFinished(view, url);
+                          if (url != null && url.startsWith(REMOTE_BASE + "/")) panelLoaded = true;
+                      }
+                      @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                          super.onReceivedError(view, request, error);
+                          if (request.isForMainFrame()) {
+                              panelLoaded = false;
+                              view.loadDataWithBaseURL(null,
+                                      "<html><body style='margin:0;background:#0F1226;color:#EAEAFF;font:15px sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px'>Yasam AI butuh internet.<br>Tutup lalu buka lagi setelah tersambung.</body></html>",
+                                      "text/html", "UTF-8", null);
+                          }
+                      }
+                  });
+                  FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                  lp.setMargins(dp(8), dp(28), dp(8), dp(8));
+                  root.addView(panelWeb, lp);
+                  panelWeb.setAlpha(0f);
+                  panelWeb.setTranslationY(PANEL_CLOSED_TY); // di luar layar, tapi JavaScript tetap jalan (untuk auto scan)
+                  root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (panelOpen) updatePanelMargins(root.getHeight()); });
+                  panelWeb.loadUrl(PANEL_URL);
+              }
+
+              private void openPanelWeb() {
+                  if (panelWeb == null) return;
+                  if (!panelLoaded) panelWeb.loadUrl(PANEL_URL);
+                  updatePanelMargins(((View) panelWeb.getParent()).getHeight());
+                  panelOpen = true;
+                  panelWeb.setAlpha(0f);
+                  panelWeb.setTranslationY(dp(36));
+                  panelWeb.animate().alpha(1f).translationY(0f).setDuration(240)
+                          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                  if (aiFab != null) aiFab.setVisibility(View.GONE);
+                  panelWeb.requestFocus();
+                  sendToPanel("onOpen", "");
+              }
+
+              private void closePanelWeb() {
+                  if (panelWeb == null) return;
+                  InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                  if (imm != null) imm.hideSoftInputFromWindow(panelWeb.getWindowToken(), 0);
+                  panelOpen = false;
+                  panelWeb.animate().cancel();
+                  panelWeb.setAlpha(0f);
+                  panelWeb.setTranslationY(PANEL_CLOSED_TY);
+                  if (aiFab != null) aiFab.setVisibility(View.VISIBLE);
+                  sendToPanel("onClose", "");
+              }
+
+              // Jembatan yang boleh dipanggil panel dari server (hanya panel, bukan website tujuan).
+              private final class PanelBridge {
+                  @JavascriptInterface public void scanText() { runOnUiThread(() -> pushPageText()); }
+                  @JavascriptInterface public void pick(final String q, final String text, final String key) { runOnUiThread(() -> pickOnPage(q, text, key)); }
+                  @JavascriptInterface public void next() { runOnUiThread(() -> goNext()); }
+                  @JavascriptInterface public void copy(final String text) { runOnUiThread(() -> copyToClipboard("Teks", text == null ? "" : text)); }
+                  @JavascriptInterface public void toast(final String message) { runOnUiThread(() -> MainActivity.this.toast(message)); }
+                  @JavascriptInterface public void close() { runOnUiThread(() -> closePanelWeb()); }
+                  @JavascriptInterface public void hide() { runOnUiThread(() -> { closePanelWeb(); setAiHidden(true, true); }); }
+                  @JavascriptInterface public void captureScreen() { runOnUiThread(() -> startScreenOcr()); }
+                  @JavascriptInterface public void ocrLocal() { runOnUiThread(() -> { if (lastOcrBitmap != null) runOcrLocal(lastOcrBitmap); }); }
+                  @JavascriptInterface public void badge(final String text) {
+                      runOnUiThread(() -> { if (aiFab instanceof TextView) ((TextView) aiFab).setText(text == null || text.isEmpty() ? "Y" : text); });
+                  }
+              }
+              // ===== Akhir panel Yasam AI dari server =====
+
               // ===== Helper tampilan Yasam AI =====
               private GradientDrawable gradient(String c1, String c2, int radiusDp) {
                   GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -798,8 +929,8 @@ jobs:
                   fabAnim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
                   fabAnim.start();
                   final android.content.SharedPreferences fabPrefs = getSharedPreferences("web2apk", MODE_PRIVATE);
-                  aiHidden = fabPrefs.getBoolean("ai_hidden", false);
-                  fab.setAlpha(aiHidden ? 0f : 1f); // transparan tapi tetap bisa disentuh
+                  aiHidden = false; // selalu tampil saat aplikasi dibuka, supaya tidak lupa tempatnya
+                  fab.setAlpha(1f);
                   root.post(() -> {
                       float sx = fabPrefs.getFloat("fab_x", -1f), sy = fabPrefs.getFloat("fab_y", -1f);
                       if (sx >= 0 && sy >= 0) {
@@ -1015,10 +1146,24 @@ jobs:
 
               private void setAiHidden(boolean hidden, boolean announce) {
                   aiHidden = hidden;
-                  getSharedPreferences("web2apk", MODE_PRIVATE).edit().putBoolean("ai_hidden", hidden).apply();
-                  if (aiFab != null) aiFab.setAlpha(hidden ? 0f : 1f);
+                  if (aiFab != null) {
+                      final View f = aiFab;
+                      View parent = (View) f.getParent();
+                      int pw = parent != null ? parent.getWidth() : 0;
+                      boolean left = f.getX() + f.getWidth() / 2f < pw / 2f;
+                      if (hidden) {
+                          if (fabAnim != null) fabAnim.cancel();
+                          float tx = left ? -f.getWidth() * 0.32f : pw - f.getWidth() * 0.68f;
+                          f.animate().alpha(0.35f).scaleX(0.55f).scaleY(0.55f).x(tx).setDuration(220).start();
+                      } else {
+                          float tx = left ? dp(8) : pw - f.getWidth() - dp(8);
+                          f.animate().alpha(1f).scaleX(1f).scaleY(1f).x(tx).setDuration(220).withEndAction(() -> {
+                              if (fabAnim != null && !fabAnim.isStarted()) { fabAnim.setStartDelay(0); fabAnim.start(); }
+                          }).start();
+                      }
+                  }
                   if (announce) toast(hidden
-                          ? "Tombol Yasam AI disembunyikan. Ketuk di tempatnya untuk membuka, tekan lama untuk menampilkan."
+                          ? "Yasam AI disembunyikan jadi titik redup di tepi layar. Ketuk titik itu atau tekan lama untuk menampilkan lagi."
                           : "Tombol Yasam AI ditampilkan");
               }
 
@@ -1030,6 +1175,8 @@ jobs:
               }
 
               private void openAssistant() {
+                  if (aiHidden) setAiHidden(false, false);
+                  if (panelWeb != null) { openPanelWeb(); return; }
                   FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) aiPanel.getLayoutParams();
                   lp.topMargin = Math.max(dp(48), ((View) aiPanel.getParent()).getHeight() - dp(480));
                   aiPanel.setLayoutParams(lp);
@@ -1049,6 +1196,7 @@ jobs:
               }
 
               private void closeAssistant() {
+                  if (panelWeb != null) { closePanelWeb(); return; }
                   InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                   if (imm != null) imm.hideSoftInputFromWindow(aiInput.getWindowToken(), 0);
                   aiPanel.setVisibility(View.GONE);
@@ -1168,6 +1316,12 @@ jobs:
               // ===== Scan soal otomatis =====
               private static final String SOLVE_ENDPOINT = AI_ENDPOINT.endsWith("/chat")
                       ? AI_ENDPOINT.substring(0, AI_ENDPOINT.length() - 5) + "/solve" : "";
+              // Alamat dasar server (Vercel) diturunkan dari AI_ENDPOINT, contoh https://x.vercel.app/api/chat -> https://x.vercel.app
+              private static final String REMOTE_BASE = (AI_ENDPOINT.startsWith("https://") && AI_ENDPOINT.contains("/api/"))
+                      ? AI_ENDPOINT.substring(0, AI_ENDPOINT.lastIndexOf("/api/")) : "";
+              private static final String PANEL_URL = REMOTE_BASE.isEmpty() ? "" : REMOTE_BASE + "/yasam/panel.html";
+              private static final float PANEL_CLOSED_TY = 6000f;
+              private volatile String remoteScanScript, remoteUnlockScript;
               private boolean autoScan = true;
               private boolean scanBusy = false;
               private int lastScanHash = 0;
@@ -1178,11 +1332,16 @@ jobs:
 
               private final class ScanBridge {
                   @JavascriptInterface public void onContentChanged() {
-                      runOnUiThread(() -> { if (autoScan && webView != null) scanPage(false); });
+                      runOnUiThread(() -> {
+                          if (panelWeb != null) { sendToPanel("onContentChanged", ""); return; }
+                          if (autoScan && webView != null) scanPage(false);
+                      });
                   }
               }
 
               private String loadScanScript() {
+                  String rs = remoteScanScript;
+                  if (rs != null && !rs.isEmpty()) return rs;
                   if (scanScript != null) return scanScript;
                   try (InputStream in = getAssets().open("web2apk_scan.js")) {
                       scanScript = readAll(in);
@@ -1211,7 +1370,8 @@ jobs:
                   if (u == null || u.startsWith("about:") || u.startsWith("data:")) return;
                   String js = loadScanScript();
                   if (!js.isEmpty()) view.evaluateJavascript(js, null);
-                  if (autoScan) view.postDelayed(() -> scanPage(false), 1800);
+                  if (panelWeb != null) sendToPanel("onPageLoaded", "");
+                  else if (autoScan) view.postDelayed(() -> scanPage(false), 1800);
               }
 
               private void scanPage(final boolean manual) {
@@ -1426,6 +1586,8 @@ jobs:
               }
 
               private String loadUnlockScript() {
+                  String ru = remoteUnlockScript;
+                  if (ru != null && !ru.isEmpty()) return ru;
                   if (unlockScript != null) return unlockScript;
                   try (InputStream in = getAssets().open("web2apk_unlock.js")) {
                       unlockScript = readAll(in);
@@ -1476,6 +1638,7 @@ jobs:
               }
 
               private void startImageOcr(final String imageUrl) {
+                  ocrLabel = "foto";
                   toast("Membaca teks dari foto...");
                   if (imageUrl.startsWith("blob:")) {
                       awaitingBlobOcr = true;
@@ -1566,6 +1729,7 @@ jobs:
               }
 
               private void startScreenOcr() {
+                  ocrLabel = "layar";
                   Bitmap shot = captureWebView();
                   if (shot == null) { toast("Tidak bisa mengambil tampilan layar"); return; }
                   toast("Membaca teks di layar...");
@@ -1590,7 +1754,37 @@ jobs:
                   return out;
               }
 
-              private void runOcr(Bitmap source) {
+              private void runOcr(final Bitmap source) {
+                  if (panelWeb == null) { runOcrLocal(source); return; }
+                  lastOcrBitmap = source;
+                  new Thread(() -> {
+                      String b64 = null;
+                      try {
+                          Bitmap flat = prepareForOcr(source);
+                          if (flat != null) {
+                              int longest = Math.max(flat.getWidth(), flat.getHeight());
+                              if (longest > 1800) {
+                                  float sc = 1800f / longest;
+                                  flat = Bitmap.createScaledBitmap(flat, Math.max(1, Math.round(flat.getWidth() * sc)), Math.max(1, Math.round(flat.getHeight() * sc)), true);
+                              }
+                              ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                              flat.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+                              b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                          }
+                      } catch (Throwable t) {
+                          android.util.Log.e("Web2APK", "Siapkan gambar OCR gagal", t);
+                      }
+                      final String data = b64;
+                      runOnUiThread(() -> {
+                          if (data == null) { runOcrLocal(source); return; }
+                          if (!panelOpen) openPanelWeb();
+                          sendToPanel("onImage", JSONObject.quote(data) + "," + JSONObject.quote("image/jpeg") + "," + JSONObject.quote(ocrLabel));
+                      });
+                  }).start();
+              }
+
+              // Cadangan: OCR di perangkat (ML Kit), dipakai jika server OCR tidak bisa dihubungi.
+              private void runOcrLocal(Bitmap source) {
                   try {
                       Bitmap bmp = prepareForOcr(source);
                       if (bmp == null) { toast("Gambar tidak valid"); return; }
@@ -1644,6 +1838,7 @@ jobs:
               }
               @Override public void onBackPressed() {
                   if (keyGate != null && keyGate.getVisibility() == View.VISIBLE) { finish(); return; }
+                  if (panelOpen) { closePanelWeb(); return; }
                   if (aiPanel != null && aiPanel.getVisibility() == View.VISIBLE) { closeAssistant(); return; }
                   if (webView != null && webView.canGoBack()) webView.goBack();
                   else super.onBackPressed();

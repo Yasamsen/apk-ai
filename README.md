@@ -118,7 +118,7 @@ APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
 - Tambahkan Environment Variable `APP_ACCESS_KEY` di Vercel (contoh: `rahasia123`). Untuk beberapa key sekaligus, pisahkan dengan koma: `key1,key2,key3`. Hapus satu key untuk mencabut aksesnya.
 - `KEY_ENDPOINT` (opsional) = URL penuh `https://domain-kamu.vercel.app/api/verify-key`. Jika kosong, diambil dari domain yang dipakai saat menekan Mulai Build.
 - **Redeploy Vercel, lalu build APK baru.** Gerbang key hanya ada di APK yang dibuild setelah `APP_ACCESS_KEY` terisi. Jika `APP_ACCESS_KEY` kosong saat build, APK langsung terbuka tanpa key.
-- Saat APK dibuka, pengguna mengisi key. Key yang benar disimpan di perangkat dan diperiksa ulang ke server setiap aplikasi dibuka, jadi mengganti `APP_ACCESS_KEY` di Vercel (cukup redeploy, tanpa build APK baru) membuat key lama tidak berlaku lagi.
+- Setiap kali APK dibuka, pengguna wajib mengisi key lagi. Key tidak disimpan di perangkat, dan setiap key diperiksa ke server, jadi mengganti `APP_ACCESS_KEY` di Vercel (cukup redeploy, tanpa build APK baru) langsung membuat key lama tidak berlaku.
 - Percobaan key salah dibatasi 8 kali per menit per IP (best-effort).
 - Perlu internet untuk memeriksa key. Tanpa koneksi, aplikasi tetap di layar key.
 - Matikan Deployment Protection untuk `/api/verify-key`, sama seperti `/api/chat`.
@@ -126,3 +126,24 @@ APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
 
 ## Animasi pembuka (splash) YasamDev
 Setiap kali APK dibuka, tampil animasi sekitar 2 detik: logo "Y" muncul dengan efek membal, cincin berdenyut, tulisan **YasamDev** muncul huruf demi huruf, tagline "Powered by YasamDev", dan bilah progres, lalu memudar ke website. Animasi hanya tampil saat aplikasi dibuka (bukan saat layar diputar). Teks dan durasi diubah di fungsi `showSplash` dan `DEV_CREDIT` pada `.github/workflows/build-apk.yml`.
+
+## Yasam AI dari server (update tanpa build ulang)
+Mulai versi ini, hampir semua isi Yasam AI dijalankan dari server (Vercel), bukan di dalam APK:
+
+| Bagian | File di server | Berubah lewat |
+| --- | --- | --- |
+| Tampilan panel, chat, kartu soal, tombol | `yasam/panel.html` | Deploy Vercel |
+| Skrip scan/pilih opsi/soal berikutnya di halaman | `yasam/scan.js` | Deploy Vercel |
+| Skrip salin teks (buka blokir) | `yasam/unlock.js` | Deploy Vercel |
+| Jawaban AI | `api/chat.js`, `api/solve.js` | Deploy Vercel |
+| OCR teks pada foto/layar | `api/ocr.js` (memakai Gemini/OpenAI vision) | Deploy Vercel |
+
+APK hanya berisi cangkang kecil: WebView website, tombol melayang "Y", dan jembatan ke panel. Jadi mengubah desain panel, teks, warna, prompt AI, atau cara kerja scan/OCR cukup dengan mengubah file di repo lalu deploy ulang Vercel; APK yang sudah terpasang langsung memakai versi terbaru (tanpa build ulang).
+
+Yang tetap butuh build APK baru: perubahan di `MainActivity` (animasi splash, tombol melayang, gerbang key, jembatan native).
+
+Catatan:
+- OCR memakai `GEMINI_API_KEY` atau `OPENAI_API_KEY` yang sama dengan chat. Gambar diperkecil (maks sisi 1800 px, JPEG) sebelum dikirim. Jika server OCR gagal, aplikasi mencoba OCR di perangkat (ML Kit) sebagai cadangan.
+- Matikan Deployment Protection untuk `/yasam/*` dan `/api/ocr` (sama seperti `/api/chat`), kalau tidak panel tidak bisa dimuat.
+- Skrip scan/unlock diunduh dari server saat aplikasi dibuka. Jika gagal, skrip bawaan APK dipakai.
+- Karena kode panel dimuat dari server, jaga akun GitHub/Vercel dengan 2FA: siapa pun yang bisa mengubah file di `yasam/` bisa mengubah perilaku aplikasi.

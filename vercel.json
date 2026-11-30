@@ -27,6 +27,10 @@
     {
       "source": "/api/verify-key",
       "destination": "/api/verify-key.js"
+    },
+    {
+      "source": "/api/ocr",
+      "destination": "/api/ocr.js"
     }
   ],
   "functions": {
@@ -41,6 +45,20 @@
     },
     "api/verify-key.js": {
       "maxDuration": 10
+    },
+    "api/ocr.js": {
+      "maxDuration": 45
     }
-  }
+  },
+  "headers": [
+    {
+      "source": "/yasam/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
+  ]
 }
