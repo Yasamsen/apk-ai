@@ -150,6 +150,11 @@
     captureScreen: function () {}, badge: function () {}, ocrLocal: null
   };
   var API = location.origin + '/api/';
+  // Tingkatan akses dari aplikasi: 'vip' = fitur penuh; 'user' = hanya Scan soal manual (dengan antrean).
+  // Pembatasan sebenarnya dipaksa di server (key dikirim di header); ini hanya untuk tampilan.
+  var TIER = H.tier ? String(H.tier() || 'user') : (window.YasamHost ? 'user' : 'vip');
+  var VIP = TIER === 'vip';
+  var KEY = H.key ? String(H.key() || '') : '';
 
   var $ = function (id) { return document.getElementById(id); };
   var msgs = $('msgs'), input = $('input'), sendBtn = $('send');
@@ -196,7 +201,7 @@
   function post(path, body) {
     return fetch(API + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Yasam-Key': KEY },
       body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
@@ -209,7 +214,14 @@
   }
 
   function greet() {
-    add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
+    if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
+  }
+
+  if (!VIP) {
+    auto = false;
+    ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
+    var row = document.querySelector('.inputrow'); if (row) row.style.display = 'none';
   }
 
   function resetChat() {
@@ -297,7 +309,7 @@
     clearTimeout(runWatch);
     lastHash = h; lastAt = Date.now();
     if (batchMode) batchSeen[h] = true;
-    var pending = (manual || batchMode) ? add('Memindai soal di halaman…', 'a pending') : null;
+    var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
     post('solve', { text: text }).then(function (r) {
       if (pending) pending.remove();
       scanBusy = false;
@@ -455,6 +467,7 @@
 
   /* ---------- OCR (diproses di server) ---------- */
   function ocr(b64, mime, label) {
+    if (!VIP) { add('Salin teks dari gambar khusus VIP.', 'a'); return; }
     var pending = add('Membaca teks dari ' + (label || 'foto') + '…', 'a pending');
     post('ocr', { image: b64, mime: mime || 'image/jpeg' }).then(function (r) {
       pending.remove();
@@ -516,6 +529,7 @@
     scan(true);
   });
   $('btnRun').addEventListener('click', function () {
+    if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
     if (runMode) { stopRun('Dihentikan.'); return; }
     runMode = true; batchMode = true; chainBusy = false;
     batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;

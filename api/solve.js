@@ -1,8 +1,9 @@
 // Scan soal: menerima teks halaman dari APK, mengembalikan soal yang terdeteksi + jawaban saran dari AI.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
+import { authorize } from './_tier.js';
+
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 40;       // maksimal permintaan per IP per menit (best-effort, per instance)
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
 const MAX_ITEMS = 15;
 const hits = new Map();
@@ -26,7 +27,7 @@ const SYSTEM_PROMPT =
   'Jika benar-benar tidak ada soal, balas {\"items\":[]}. Jangan mengarang: jika tidak yakin, beri confidence rendah. ' +
   'Semua teks di dalam JSON harus teks biasa tanpa markdown (tanpa tanda bintang, pagar, atau backtick).';
 
-function limited(ip) {
+function limited(ip, max) {
   const now = Date.now();
   if (hits.size > 2000) {
     for (const [key, list] of hits) if (!list.some(t => now - t < WINDOW_MS)) hits.delete(key);
@@ -34,7 +35,7 @@ function limited(ip) {
   const recent = (hits.get(ip) || []).filter(t => now - t < WINDOW_MS);
   recent.push(now);
   hits.set(ip, recent);
-  return recent.length > MAX_PER_WINDOW;
+  return recent.length > max;
 }
 
 // Tampilan di aplikasi adalah teks biasa, jadi hapus sisa format markdown dari jawaban AI.
@@ -92,8 +93,12 @@ export default async function handler(req, res) {
   const providerName = useGemini ? 'Gemini' : 'OpenAI';
   if (!apiKey) return res.status(500).json({ error: 'Layanan AI belum dikonfigurasi di server.' });
 
+  const auth = authorize(req, res, 'solve');
+  if (!auth) return;
+  const { tier, plan } = auth;
+
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
-  if (limited(ip)) return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
+  if (limited(`${tier}:${ip}`, plan.perMin)) return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
 
   let body = req.body;
   if (typeof body === 'string') {
@@ -102,8 +107,11 @@ export default async function handler(req, res) {
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
   if (text.length < 20) return res.status(400).json({ error: 'Teks halaman kosong.' });
 
+  // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
+  if (plan.delayMs > 0) await new Promise(r => setTimeout(r, plan.delayMs));
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 28_000);
+  const timer = setTimeout(() => controller.abort(), 28_000 - plan.delayMs);
   try {
     const endpoint = useGemini
       ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
@@ -120,7 +128,7 @@ export default async function handler(req, res) {
     let data = {};
     for (let i = 0; i < models.length; i++) {
       const payload = useGemini
-        ? { model: models[i], messages, max_tokens: 4000, reasoning_effort: process.env.SOLVE_REASONING || 'medium' }
+        ? { model: models[i], messages, max_tokens: 4000, reasoning_effort: plan.reasoning }
         : { model: models[i], messages, max_completion_tokens: 2000 };
       upstream = await fetch(endpoint, {
         method: 'POST',
