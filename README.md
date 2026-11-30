@@ -60,9 +60,9 @@ Build ini menampilkan halaman offline buatan sendiri ketika halaman utama gagal 
 Untuk mengurangi risiko DDoS: aktifkan proteksi DDoS/WAF dan rate limiting pada penyedia hosting/CDN, gunakan autentikasi dan pembatasan pada endpoint API, jangan menaruh token rahasia di APK, dan siapkan cadangan/monitoring. Jika perlu menyembunyikan alamat server asal, konfigurasi CDN/proxy dengan benar; pengguna tetap dapat melihat domain publik yang diakses aplikasi.
 
 
-## Asisten AI melayang (GPT)
+## Yasam AI melayang (GPT)
 
-Jika kotak **Tambahkan asisten AI melayang** dicentang saat build, APK menampilkan tombol bulat **AI** di atas website:
+Jika kotak **Tambahkan asisten AI melayang** dicentang saat build, APK menampilkan tombol bulat **Y** (Yasam AI, gradien ungu-cyan) di atas website:
 - Bisa digeser ke mana saja dan otomatis menempel ke sisi kiri/kanan layar.
 - Ketuk untuk membuka kolom tanya jawab; ketuk ✕ atau tombol Back untuk menutup. **Hapus** mengosongkan percakapan. Teks jawaban bisa ditekan lama untuk disalin.
 - Pertanyaan dikirim ke `/api/chat` di Vercel, lalu diteruskan ke OpenAI. API key tidak ada di dalam APK.
@@ -97,7 +97,7 @@ Catatan:
 - Foto yang ditutup lapisan transparan oleh website bisa gagal terdeteksi sebagai foto saat ditekan lama. Pakai **Salin teks dari seluruh layar** dari foto lain, atau minta saya tambahkan tombol OCR melayang.
 
 ## Watermark developer di dalam APK
-Setiap APK hasil build menampilkan label kecil semi-transparan "Dev: Yasam | WA 6281519986005" di pojok kanan bawah (tidak menghalangi sentuhan ke website), serta kredit dengan link WhatsApp di halaman offline. Teks dapat diubah pada konstanta `DEV_CREDIT` di `.github/workflows/build-apk.yml`.
+Setiap APK hasil build menampilkan label kecil "YasamDev" yang berdenyut halus di pojok kanan bawah (tidak menghalangi sentuhan ke website), serta kredit dengan link WhatsApp di halaman offline. Teks dapat diubah pada konstanta `DEV_CREDIT` di `.github/workflows/build-apk.yml`.
 
 ## Scan soal otomatis (di dalam APK)
 Jika asisten AI aktif, panel AI punya tombol **Scan soal** dan sakelar **Auto scan**.
@@ -123,3 +123,6 @@ APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
 - Perlu internet untuk memeriksa key. Tanpa koneksi, aplikasi tetap di layar key.
 - Matikan Deployment Protection untuk `/api/verify-key`, sama seperti `/api/chat`.
 - Batasan: ini gerbang di sisi aplikasi. Alamat website tujuan tetap ada di dalam APK, jadi orang yang membongkar APK masih bisa membuka website itu langsung. Jika website perlu benar-benar tertutup, pasang autentikasi di website tujuan.
+
+## Animasi pembuka (splash) YasamDev
+Setiap kali APK dibuka, tampil animasi sekitar 2 detik: logo "Y" muncul dengan efek membal, cincin berdenyut, tulisan **YasamDev** muncul huruf demi huruf, tagline "Powered by YasamDev", dan bilah progres, lalu memudar ke website. Animasi hanya tampil saat aplikasi dibuka (bukan saat layar diputar). Teks dan durasi diubah di fungsi `showSplash` dan `DEV_CREDIT` pada `.github/workflows/build-apk.yml`.

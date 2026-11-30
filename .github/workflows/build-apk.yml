@@ -233,6 +233,7 @@ jobs:
               private String unlockScript;
               private volatile boolean awaitingBlobOcr = false;
               private boolean aiHidden = false;
+              private android.animation.ObjectAnimator wmAnim, fabAnim, splashRingAnim;
               private final class BlobDownloadBridge {
                   @JavascriptInterface public void saveBlob(String dataUrl, String requestedName, String requestedMime) {
                       new Thread(() -> {
@@ -412,6 +413,7 @@ jobs:
                   if (AI_ENDPOINT != null && !AI_ENDPOINT.isEmpty()) setupAssistant(rootLayout);
                   addDeveloperWatermark(rootLayout);
                   beginAccess(rootLayout, savedInstanceState);
+                  if (savedInstanceState == null) showSplash(rootLayout);
               }
               @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
                   super.onActivityResult(requestCode, resultCode, data);
@@ -507,12 +509,12 @@ jobs:
 
                   keySubmit = new TextView(this);
                   keySubmit.setText("Masuk");
-                  keySubmit.setTextColor(Color.parseColor("#05281D"));
+                  keySubmit.setTextColor(Color.WHITE);
                   keySubmit.setTextSize(16);
                   keySubmit.setTypeface(null, Typeface.BOLD);
                   keySubmit.setGravity(Gravity.CENTER);
                   keySubmit.setPadding(dp(14), dp(13), dp(14), dp(13));
-                  keySubmit.setBackground(rounded("#34D399", 12));
+                  keySubmit.setBackground(gradient("#7C3AED", "#06B6D4", 12));
                   keySubmit.setClickable(true);
                   keySubmit.setOnClickListener(v -> submitKey());
                   box.addView(keySubmit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -594,7 +596,7 @@ jobs:
               // ===== Akhir gerbang key akses =====
 
               // ===== Watermark developer =====
-              private static final String DEV_CREDIT = "Dev: Yasam | WA 6281519986005";
+              private static final String DEV_CREDIT = "YasamDev";
 
               private void addDeveloperWatermark(FrameLayout root) {
                   TextView wm = new TextView(this);
@@ -602,6 +604,14 @@ jobs:
                   wm.setTextSize(10f);
                   wm.setTextColor(Color.WHITE);
                   wm.setAlpha(0.55f);
+                  wm.setTypeface(null, Typeface.BOLD);
+                  wm.setLetterSpacing(0.08f);
+                  wmAnim = android.animation.ObjectAnimator.ofFloat(wm, "alpha", 0.35f, 0.8f);
+                  wmAnim.setDuration(1800);
+                  wmAnim.setStartDelay(2200);
+                  wmAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                  wmAnim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                  wmAnim.start();
                   wm.setPadding(dp(8), dp(3), dp(8), dp(3));
                   wm.setBackground(rounded("#99000000", 10));
                   wm.setClickable(false);
@@ -614,6 +624,140 @@ jobs:
                   wm.bringToFront();
               }
               // ===== Akhir watermark developer =====
+
+              // ===== Splash animasi YasamDev =====
+              private void showSplash(final FrameLayout root) {
+                  final FrameLayout splash = new FrameLayout(this);
+                  splash.setBackgroundColor(Color.parseColor("#070B16"));
+                  splash.setClickable(true);
+                  splash.setFocusable(true);
+
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setGravity(Gravity.CENTER_HORIZONTAL);
+                  splash.addView(col, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+                  // Logo "Y" + cincin berdenyut
+                  int logoSize = dp(88);
+                  FrameLayout logoBox = new FrameLayout(this);
+                  final View ring = new View(this);
+                  GradientDrawable ringBg = new GradientDrawable();
+                  ringBg.setShape(GradientDrawable.OVAL);
+                  ringBg.setColor(Color.TRANSPARENT);
+                  ringBg.setStroke(dp(2), Color.parseColor("#7C3AED"));
+                  ring.setBackground(ringBg);
+                  ring.setAlpha(0f);
+                  logoBox.addView(ring, new FrameLayout.LayoutParams(logoSize, logoSize, Gravity.CENTER));
+                  final TextView logo = new TextView(this);
+                  logo.setText("Y");
+                  logo.setTextColor(Color.WHITE);
+                  logo.setTextSize(40);
+                  logo.setTypeface(null, Typeface.BOLD);
+                  logo.setGravity(Gravity.CENTER);
+                  GradientDrawable logoBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{Color.parseColor("#7C3AED"), Color.parseColor("#06B6D4")});
+                  logoBg.setShape(GradientDrawable.OVAL);
+                  logo.setBackground(logoBg);
+                  logo.setScaleX(0.2f); logo.setScaleY(0.2f); logo.setAlpha(0f);
+                  logoBox.addView(logo, new FrameLayout.LayoutParams(logoSize, logoSize, Gravity.CENTER));
+                  col.addView(logoBox, new LinearLayout.LayoutParams(logoSize * 2, logoSize * 2));
+
+                  logo.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(520)
+                          .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
+                  ring.setScaleX(1f); ring.setScaleY(1f);
+                  splashRingAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(ring,
+                          android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.9f),
+                          android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.9f),
+                          android.animation.PropertyValuesHolder.ofFloat("alpha", 0.7f, 0f));
+                  splashRingAnim.setDuration(1100);
+                  splashRingAnim.setStartDelay(450);
+                  splashRingAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                  splashRingAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+                  splashRingAnim.start();
+
+                  // Nama "YasamDev" muncul huruf demi huruf
+                  LinearLayout nameRow = new LinearLayout(this);
+                  nameRow.setOrientation(LinearLayout.HORIZONTAL);
+                  nameRow.setGravity(Gravity.CENTER);
+                  String name = "YasamDev";
+                  for (int i = 0; i < name.length(); i++) {
+                      TextView ch = new TextView(this);
+                      ch.setText(String.valueOf(name.charAt(i)));
+                      ch.setTextSize(32);
+                      ch.setTypeface(null, Typeface.BOLD);
+                      ch.setTextColor(Color.parseColor(i >= 5 ? "#22D3EE" : "#FFFFFF"));
+                      ch.setAlpha(0f);
+                      ch.setTranslationY(dp(16));
+                      nameRow.addView(ch);
+                      ch.animate().alpha(1f).translationY(0f).setDuration(380)
+                              .setStartDelay(500 + i * 70L)
+                              .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                  }
+                  LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  nameLp.topMargin = -dp(6);
+                  col.addView(nameRow, nameLp);
+
+                  TextView tag = new TextView(this);
+                  tag.setText("Powered by YasamDev");
+                  tag.setTextColor(Color.parseColor("#8F94C9"));
+                  tag.setTextSize(12);
+                  tag.setLetterSpacing(0.12f);
+                  tag.setAlpha(0f);
+                  LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  tagLp.topMargin = dp(6);
+                  col.addView(tag, tagLp);
+                  tag.animate().alpha(1f).setDuration(500).setStartDelay(1100).start();
+
+                  // Bilah progres tipis
+                  FrameLayout track = new FrameLayout(this);
+                  track.setBackground(rounded("#1A1D3A", 3));
+                  final View fill = new View(this);
+                  fill.setBackground(gradient("#7C3AED", "#06B6D4", 3));
+                  fill.setPivotX(0f);
+                  fill.setScaleX(0f);
+                  track.addView(fill, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(130), dp(4));
+                  trackLp.topMargin = dp(28);
+                  col.addView(track, trackLp);
+                  fill.animate().scaleX(1f).setDuration(1700).setStartDelay(250)
+                          .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+
+                  root.addView(splash, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  splash.bringToFront();
+
+                  splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(380).withEndAction(() -> {
+                      if (splashRingAnim != null) { splashRingAnim.cancel(); splashRingAnim = null; }
+                      root.removeView(splash);
+                  }).start(), 2200);
+              }
+
+              @Override protected void onDestroy() {
+                  if (wmAnim != null) wmAnim.cancel();
+                  if (fabAnim != null) fabAnim.cancel();
+                  if (splashRingAnim != null) splashRingAnim.cancel();
+                  super.onDestroy();
+              }
+              // ===== Akhir splash =====
+
+              // ===== Helper tampilan Yasam AI =====
+              private GradientDrawable gradient(String c1, String c2, int radiusDp) {
+                  GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{Color.parseColor(c1), Color.parseColor(c2)});
+                  g.setCornerRadius(dp(radiusDp));
+                  return g;
+              }
+
+              private GradientDrawable roundedStroke(String color, int radiusDp, String strokeColor) {
+                  GradientDrawable g = rounded(color, radiusDp);
+                  g.setStroke(dp(1), Color.parseColor(strokeColor));
+                  return g;
+              }
+              // ===== Akhir helper Yasam AI =====
 
               // ===== Asisten AI melayang =====
               private int dp(int v) {
@@ -630,20 +774,29 @@ jobs:
               private void setupAssistant(final FrameLayout root) {
                   // --- Tombol melayang (bisa digeser, ketuk untuk membuka) ---
                   final TextView fab = new TextView(this);
-                  fab.setText("AI");
-                  fab.setTextColor(Color.parseColor("#05281D"));
+                  fab.setText("Y");
+                  fab.setTextColor(Color.WHITE);
                   fab.setTextSize(16);
                   fab.setTypeface(null, Typeface.BOLD);
                   fab.setGravity(Gravity.CENTER);
                   GradientDrawable fabBg = new GradientDrawable();
                   fabBg.setShape(GradientDrawable.OVAL);
-                  fabBg.setColor(Color.parseColor("#57D3A5"));
-                  fabBg.setStroke(dp(2), Color.WHITE);
+                  fabBg.setColors(new int[]{Color.parseColor("#7C3AED"), Color.parseColor("#06B6D4")});
+                  fabBg.setOrientation(GradientDrawable.Orientation.TL_BR);
+                  fabBg.setStroke(dp(2), Color.parseColor("#80FFFFFF"));
                   fab.setBackground(fabBg);
                   if (Build.VERSION.SDK_INT >= 21) fab.setElevation(dp(8));
                   final int fabSize = dp(56);
                   root.addView(fab, new FrameLayout.LayoutParams(fabSize, fabSize, Gravity.TOP | Gravity.START));
                   aiFab = fab;
+                  fabAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(fab,
+                          android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.08f),
+                          android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.08f));
+                  fabAnim.setDuration(1300);
+                  fabAnim.setStartDelay(2400);
+                  fabAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                  fabAnim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                  fabAnim.start();
                   final android.content.SharedPreferences fabPrefs = getSharedPreferences("web2apk", MODE_PRIVATE);
                   aiHidden = fabPrefs.getBoolean("ai_hidden", false);
                   fab.setAlpha(aiHidden ? 0f : 1f); // transparan tapi tetap bisa disentuh
@@ -706,7 +859,7 @@ jobs:
                   // --- Panel tanya jawab ---
                   aiPanel = new LinearLayout(this);
                   aiPanel.setOrientation(LinearLayout.VERTICAL);
-                  aiPanel.setBackground(rounded("#111B2E", 18));
+                  aiPanel.setBackground(roundedStroke("#0F1226", 20, "#2A2F66"));
                   aiPanel.setClickable(true); // cegah sentuhan tembus ke WebView
                   aiPanel.setVisibility(View.GONE);
                   if (Build.VERSION.SDK_INT >= 21) aiPanel.setElevation(dp(16));
@@ -721,19 +874,44 @@ jobs:
                   header.setGravity(Gravity.CENTER_VERTICAL);
                   header.setPadding(dp(16), dp(10), dp(8), dp(10));
                   TextView title = new TextView(this);
-                  title.setText("Asisten AI");
-                  title.setTextColor(Color.parseColor("#EEF4FF"));
-                  title.setTextSize(16);
+                  title.setText("Yasam AI");
+                  title.setTextColor(Color.parseColor("#FFFFFF"));
+                  title.setTextSize(17);
                   title.setTypeface(null, Typeface.BOLD);
-                  header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                  GradientDrawable headerBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                          new int[]{Color.parseColor("#241B5E"), Color.parseColor("#0F1226")});
+                  headerBg.setCornerRadii(new float[]{dp(20), dp(20), dp(20), dp(20), 0f, 0f, 0f, 0f});
+                  header.setBackground(headerBg);
+                  TextView yAvatar = new TextView(this);
+                  yAvatar.setText("Y");
+                  yAvatar.setTextColor(Color.WHITE);
+                  yAvatar.setTextSize(16);
+                  yAvatar.setTypeface(null, Typeface.BOLD);
+                  yAvatar.setGravity(Gravity.CENTER);
+                  GradientDrawable avatarBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                          new int[]{Color.parseColor("#7C3AED"), Color.parseColor("#06B6D4")});
+                  avatarBg.setShape(GradientDrawable.OVAL);
+                  yAvatar.setBackground(avatarBg);
+                  LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+                  avLp.rightMargin = dp(10);
+                  header.addView(yAvatar, avLp);
+                  LinearLayout yTitleCol = new LinearLayout(this);
+                  yTitleCol.setOrientation(LinearLayout.VERTICAL);
+                  yTitleCol.addView(title);
+                  TextView yTag = new TextView(this);
+                  yTag.setText("\u25CF online \u00B7 by YasamDev");
+                  yTag.setTextColor(Color.parseColor("#8F94C9"));
+                  yTag.setTextSize(11);
+                  yTitleCol.addView(yTag);
+                  header.addView(yTitleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                   TextView clear = new TextView(this);
                   clear.setText("Hapus");
-                  clear.setTextColor(Color.parseColor("#A8B6CA"));
+                  clear.setTextColor(Color.parseColor("#9AA0D6"));
                   clear.setPadding(dp(12), dp(8), dp(12), dp(8));
                   clear.setOnClickListener(v -> resetChat());
                   TextView hide = new TextView(this);
                   hide.setText("Sembunyikan");
-                  hide.setTextColor(Color.parseColor("#A8B6CA"));
+                  hide.setTextColor(Color.parseColor("#9AA0D6"));
                   hide.setPadding(dp(12), dp(8), dp(12), dp(8));
                   hide.setOnClickListener(v -> { closeAssistant(); setAiHidden(true, true); });
                   header.addView(hide);
@@ -754,15 +932,15 @@ jobs:
                   tools.setPadding(dp(12), 0, dp(12), dp(6));
                   TextView scanBtn = new TextView(this);
                   scanBtn.setText("Scan soal");
-                  scanBtn.setTextColor(Color.parseColor("#05281D"));
+                  scanBtn.setTextColor(Color.WHITE);
                   scanBtn.setTypeface(null, Typeface.BOLD);
-                  scanBtn.setBackground(rounded("#57D3A5", 10));
+                  scanBtn.setBackground(gradient("#7C3AED", "#06B6D4", 12));
                   scanBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
                   scanBtn.setOnClickListener(v -> scanPage(true));
                   tools.addView(scanBtn);
                   autoBtn = new TextView(this);
-                  autoBtn.setTextColor(Color.parseColor("#EEF4FF"));
-                  autoBtn.setBackground(rounded("#26354C", 10));
+                  autoBtn.setTextColor(Color.parseColor("#EAEAFF"));
+                  autoBtn.setBackground(roundedStroke("#1A1D3A", 12, "#2B2F5C"));
                   autoBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
                   autoBtn.setOnClickListener(v -> toggleAutoScan());
                   LinearLayout.LayoutParams autoLp = new LinearLayout.LayoutParams(
@@ -775,9 +953,9 @@ jobs:
                   tools2.setPadding(dp(12), 0, dp(12), dp(6));
                   TextView nextBtn = new TextView(this);
                   nextBtn.setText("Soal berikutnya \u2192");
-                  nextBtn.setTextColor(Color.parseColor("#EEF4FF"));
+                  nextBtn.setTextColor(Color.parseColor("#EAEAFF"));
                   nextBtn.setTypeface(null, Typeface.BOLD);
-                  nextBtn.setBackground(rounded("#26354C", 10));
+                  nextBtn.setBackground(roundedStroke("#1A1D3A", 12, "#2B2F5C"));
                   nextBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
                   nextBtn.setOnClickListener(v -> goNext());
                   tools2.addView(nextBtn);
@@ -800,22 +978,22 @@ jobs:
                   inputRow.setGravity(Gravity.CENTER_VERTICAL);
                   inputRow.setPadding(dp(10), dp(8), dp(10), dp(10));
                   aiInput = new EditText(this);
-                  aiInput.setHint("Ketik pertanyaan...");
-                  aiInput.setHintTextColor(Color.parseColor("#7F8CA3"));
-                  aiInput.setTextColor(Color.parseColor("#EEF4FF"));
+                  aiInput.setHint("Tanya Yasam AI...");
+                  aiInput.setHintTextColor(Color.parseColor("#7A7FB5"));
+                  aiInput.setTextColor(Color.parseColor("#FFFFFF"));
                   aiInput.setTextSize(15);
-                  aiInput.setBackground(rounded("#0A1221", 12));
+                  aiInput.setBackground(roundedStroke("#0A0C1C", 16, "#2A2F66"));
                   aiInput.setPadding(dp(12), dp(10), dp(12), dp(10));
                   aiInput.setMaxLines(4);
                   aiInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                           | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
                   inputRow.addView(aiInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                   aiSendButton = new TextView(this);
-                  aiSendButton.setText("Kirim");
-                  aiSendButton.setTextColor(Color.parseColor("#05281D"));
+                  aiSendButton.setText("Kirim \u27A4");
+                  aiSendButton.setTextColor(Color.WHITE);
                   aiSendButton.setTypeface(null, Typeface.BOLD);
                   aiSendButton.setGravity(Gravity.CENTER);
-                  aiSendButton.setBackground(rounded("#57D3A5", 12));
+                  aiSendButton.setBackground(gradient("#7C3AED", "#06B6D4", 16));
                   aiSendButton.setPadding(dp(16), dp(10), dp(16), dp(10));
                   aiSendButton.setOnClickListener(v -> sendQuestion());
                   LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
@@ -840,15 +1018,15 @@ jobs:
                   getSharedPreferences("web2apk", MODE_PRIVATE).edit().putBoolean("ai_hidden", hidden).apply();
                   if (aiFab != null) aiFab.setAlpha(hidden ? 0f : 1f);
                   if (announce) toast(hidden
-                          ? "Tombol AI disembunyikan. Ketuk di tempatnya untuk membuka, tekan lama untuk menampilkan."
-                          : "Tombol AI ditampilkan");
+                          ? "Tombol Yasam AI disembunyikan. Ketuk di tempatnya untuk membuka, tekan lama untuk menampilkan."
+                          : "Tombol Yasam AI ditampilkan");
               }
 
               private void resetChat() {
                   aiHistory.clear();
                   aiMessages.removeAllViews();
                   scanViews.clear();
-                  addBubble("Halo! Tanyakan apa saja, saya akan bantu menjawab.", false);
+                  addBubble("Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.", false);
               }
 
               private void openAssistant() {
@@ -856,8 +1034,12 @@ jobs:
                   lp.topMargin = Math.max(dp(48), ((View) aiPanel.getParent()).getHeight() - dp(480));
                   aiPanel.setLayoutParams(lp);
                   aiPanel.setVisibility(View.VISIBLE);
+                  aiPanel.setAlpha(0f);
+                  aiPanel.setTranslationY(dp(36));
+                  aiPanel.animate().alpha(1f).translationY(0f).setDuration(240)
+                          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
                   aiFab.setVisibility(View.GONE);
-                  if (aiFab instanceof TextView) ((TextView) aiFab).setText("AI");
+                  if (aiFab instanceof TextView) ((TextView) aiFab).setText("Y");
                   aiInput.requestFocus();
                   aiInput.post(() -> {
                       InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -882,8 +1064,8 @@ jobs:
                   tv.setText(text);
                   tv.setTextSize(14.5f);
                   tv.setTextIsSelectable(true); // tekan lama untuk menyalin jawaban
-                  tv.setTextColor(Color.parseColor(fromUser ? "#05281D" : "#EEF4FF"));
-                  tv.setBackground(rounded(fromUser ? "#57D3A5" : "#1D2B44", 14));
+                  tv.setTextColor(Color.parseColor(fromUser ? "#FFFFFF" : "#EAEAFF"));
+                  tv.setBackground(fromUser ? gradient("#7C3AED", "#4F46E5", 16) : roundedStroke("#1A1D3A", 16, "#2B2F5C"));
                   tv.setPadding(dp(12), dp(8), dp(12), dp(8));
                   LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -891,6 +1073,9 @@ jobs:
                   lp.topMargin = dp(6);
                   if (fromUser) lp.leftMargin = dp(40); else lp.rightMargin = dp(40);
                   aiMessages.addView(tv, lp);
+                  tv.setAlpha(0f);
+                  tv.setTranslationY(dp(10));
+                  tv.animate().alpha(1f).translationY(0f).setDuration(220).start();
                   scrollChatDown();
                   return tv;
               }
@@ -903,7 +1088,7 @@ jobs:
                   addBubble(question, true);
                   aiHistory.add(new String[]{"user", question});
                   while (aiHistory.size() > 12) aiHistory.remove(0);
-                  final TextView pending = addBubble("Sedang berpikir...", false);
+                  final TextView pending = addBubble("Yasam AI sedang berpikir...", false);
                   aiBusy = true;
                   aiSendButton.setAlpha(0.5f);
 
@@ -1031,7 +1216,7 @@ jobs:
 
               private void scanPage(final boolean manual) {
                   if (SOLVE_ENDPOINT.isEmpty() || webView == null) {
-                      if (manual) toast("Scan soal membutuhkan asisten AI aktif");
+                      if (manual) toast("Scan soal membutuhkan Yasam AI aktif");
                       return;
                   }
                   if (scanBusy) { if (manual) toast("Sedang memindai..."); return; }
@@ -1115,7 +1300,7 @@ jobs:
                       addSolveCard(it, ++shown);
                   }
                   if (aiPanel.getVisibility() != View.VISIBLE) {
-                      toast("Ditemukan " + shown + " soal. Ketuk tombol AI untuk melihat jawaban.");
+                      toast("Ditemukan " + shown + " soal. Ketuk tombol Yasam AI untuk melihat jawaban.");
                       if (aiFab instanceof TextView) ((TextView) aiFab).setText(String.valueOf(shown));
                   }
               }
@@ -1137,12 +1322,12 @@ jobs:
 
                   LinearLayout card = new LinearLayout(this);
                   card.setOrientation(LinearLayout.VERTICAL);
-                  card.setBackground(rounded("#1D2B44", 14));
+                  card.setBackground(roundedStroke("#1A1D3A", 16, "#2B2F5C"));
                   card.setPadding(dp(12), dp(10), dp(12), dp(10));
 
                   TextView qv = new TextView(this);
                   qv.setText(number + ". " + q);
-                  qv.setTextColor(Color.parseColor("#EEF4FF"));
+                  qv.setTextColor(Color.parseColor("#FFFFFF"));
                   qv.setTextSize(14f);
                   qv.setTypeface(null, Typeface.BOLD);
                   qv.setTextIsSelectable(true);
@@ -1161,8 +1346,8 @@ jobs:
                           String label = (key.isEmpty() || key.equalsIgnoreCase(text)) ? text : key + ". " + text;
                           chip.setText((suggested ? "\u2713 " : "") + label);
                           chip.setTextSize(14f);
-                          chip.setTextColor(Color.parseColor(suggested ? "#05281D" : "#EEF4FF"));
-                          chip.setBackground(rounded(suggested ? "#57D3A5" : "#0A1221", 10));
+                          chip.setTextColor(Color.parseColor(suggested ? "#FFFFFF" : "#EAEAFF"));
+                          chip.setBackground(suggested ? gradient("#7C3AED", "#06B6D4", 12) : roundedStroke("#0A0C1C", 12, "#2A2F66"));
                           chip.setPadding(dp(12), dp(9), dp(12), dp(9));
                           chip.setOnClickListener(v -> pickOnPage(q, text, key));
                           LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -1174,8 +1359,8 @@ jobs:
                       TextView chip = new TextView(this);
                       chip.setText("\u2713 " + answer + "  (ketuk untuk menyalin)");
                       chip.setTextSize(14f);
-                      chip.setTextColor(Color.parseColor("#05281D"));
-                      chip.setBackground(rounded("#57D3A5", 10));
+                      chip.setTextColor(Color.WHITE);
+                      chip.setBackground(gradient("#7C3AED", "#06B6D4", 12));
                       chip.setPadding(dp(12), dp(9), dp(12), dp(9));
                       chip.setOnClickListener(v -> copyToClipboard("Jawaban", answer));
                       LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -1185,12 +1370,12 @@ jobs:
                   }
 
                   String extra = note;
-                  if (conf > 0 && conf < 0.6) extra = "(AI kurang yakin) " + extra;
+                  if (conf > 0 && conf < 0.6) extra = "(Yasam AI kurang yakin) " + extra;
                   if (!extra.trim().isEmpty()) {
                       TextView nv = new TextView(this);
                       nv.setText(extra.trim());
                       nv.setTextSize(12f);
-                      nv.setTextColor(Color.parseColor("#A8B6CA"));
+                      nv.setTextColor(Color.parseColor("#9AA0D6"));
                       nv.setTextIsSelectable(true);
                       LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                               ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
