@@ -127,7 +127,6 @@
   <button class="chip pri" id="btnScan">Scan soal</button>
   <button class="chip" id="btnAuto">Auto scan: ON</button>
   <button class="chip" id="btnNext">Soal berikutnya →</button>
-  <button class="chip pri" id="btnRun">Jalankan otomatis ▶</button>
   <button class="chip" id="btnOcr">Salin teks layar</button>
 </div>
 
@@ -150,11 +149,6 @@
     captureScreen: function () {}, badge: function () {}, ocrLocal: null
   };
   var API = location.origin + '/api/';
-  // Tingkatan akses dari aplikasi: 'vip' = fitur penuh; 'user' = hanya Scan soal manual (dengan antrean).
-  // Pembatasan sebenarnya dipaksa di server (key dikirim di header); ini hanya untuk tampilan.
-  var TIER = H.tier ? String(H.tier() || 'user') : (window.YasamHost ? 'user' : 'vip');
-  var VIP = TIER === 'vip';
-  var KEY = H.key ? String(H.key() || '') : '';
 
   var $ = function (id) { return document.getElementById(id); };
   var msgs = $('msgs'), input = $('input'), sendBtn = $('send');
@@ -163,18 +157,6 @@
   try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {}
   var scanBusy = false, pendingManual = false, scanGuard = null, lastHash = 0, lastAt = 0;
   var scanCards = [];
-  // batchMode hanya aktif saat 'Jalankan otomatis' (kartu dikumpulkan & soal yang sama tidak diproses ulang).
-  // 'Scan soal' biasa tidak memakainya: sekali pindai, jawaban diketuk manual.
-  var batchMode = false, batchSeen = Object.create(null), batchTotal = 0;
-  // Mode otomatis: scan -> pilih jawaban (__w2aPick) -> soal berikutnya (__w2aNext) -> ulangi.
-  // Berhenti sendiri bila AI kurang yakin, soal isian, tidak ada soal baru, atau batas RUN_MAX tercapai.
-  // Tidak pernah menekan tombol Kirim/Selesai: kirim akhir tetap dilakukan pengguna.
-  var RUN_MAX = 100, RUN_MIN_CONF = 0.6, WAIT_PICK = 500;
-  var BEFORE_NEXT_MIN = 600, BEFORE_NEXT_JITTER = 300, READY_MAX = 6000; // ms: jeda sebelum lanjut, maks tunggu tombol aktif
-  var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
-  var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
-  var runReady = null; // {since, minAt, prev} saat menunggu tombol lanjut aktif
-  var runChecked = 0;  // jumlah jawaban terpilih sebelum lanjut (untuk mendeteksi reset pilihan)
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
 
@@ -201,7 +183,7 @@
   function post(path, body) {
     return fetch(API + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Yasam-Key': KEY },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (j) {
@@ -214,14 +196,7 @@
   }
 
   function greet() {
-    if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
-    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
-  }
-
-  if (!VIP) {
-    auto = false;
-    ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = 'none'; });
-    var row = document.querySelector('.inputrow'); if (row) row.style.display = 'none';
+    add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
   }
 
   function resetChat() {
@@ -264,7 +239,7 @@
 
   function scan(manual) {
     if (scanBusy) { if (manual) H.toast('Sedang memindai...'); return; }
-    if (!manual && Date.now() - lastAt < (runMode ? 300 : 1200)) return;
+    if (!manual && Date.now() - lastAt < 5000) return;
     scanBusy = true; pendingManual = manual;
     clearTimeout(scanGuard);
     scanGuard = setTimeout(function () { scanBusy = false; }, 10000);
@@ -276,48 +251,23 @@
     var manual = pendingManual;
     var text = (o && o.text) || '';
     var quiz = !!(o && o.quiz);
-    // Pakai hanya teks yang terlihat (carousel: soal lain disembunyikan, teks halaman penuh tidak berubah).
-    if (o && o.vq && o.vis) { text = o.vis; quiz = true; }
     if (text.length < 20 || (!manual && !quiz)) {
       scanBusy = false;
       if (manual) add('Tidak ada soal yang terdeteksi di halaman ini.', 'a');
       return;
     }
-    if (runMode && runReady) {
-      scanBusy = false;
-      var now = Date.now();
-      if (o && typeof o.checked === 'number') runChecked = o.checked;
-      var okReady = (o && o.nextReady === false) ? false : true; // skrip lama: anggap siap
-      if ((okReady && now >= runReady.minAt) || now - runReady.since > READY_MAX) fireNext();
-      return;
-    }
-    if (runMode && chainBusy) { scanBusy = false; return; }
     var h = hash(text);
-    if (runMode && runWaiting) {
-      // Teks sama tapi pilihan jawaban ter-reset = soal sudah berganti (mis. soal berisi teks identik).
-      var reset = (h === runPrev) && runChecked > 0 && o && o.checked === 0 && (Date.now() - runNextAt) > 1000;
-      if (reset) { delete batchSeen[h]; lastHash = 0; runPrev = h + 1; }
-      if (h === runPrev) {
-        // Halaman belum berganti: coba tekan lanjut lagi (tombol bisa baru aktif / halaman lambat), maks 2 kali.
-        var age = Date.now() - runNextAt;
-        if (runRetry < 2 && age > 2000 * (runRetry + 1)) { runRetry++; H.next(); }
-        scanBusy = false; return;
-      }
-      runWaiting = false; clearInterval(runPoll); clearTimeout(runWatch);
-    }
-    if ((!manual && h === lastHash) || (batchMode && batchSeen[h])) { scanBusy = false; return; }
-    clearTimeout(runWatch);
+    if (!manual && h === lastHash) { scanBusy = false; return; }
     lastHash = h; lastAt = Date.now();
-    if (batchMode) batchSeen[h] = true;
-    var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
+    var pending = manual ? add('Memindai soal di halaman…', 'a pending') : null;
     post('solve', { text: text }).then(function (r) {
       if (pending) pending.remove();
       scanBusy = false;
-      showResults(r.items, manual || batchMode);
+      showResults(r.items, manual);
     }, function (e) {
       if (pending) pending.remove();
       scanBusy = false;
-      if (manual || batchMode) add(e.message, 'a');
+      if (manual) add(e.message, 'a');
     });
   }
 
@@ -326,19 +276,13 @@
       if (manual) add('Tidak ada soal yang dikenali di halaman ini.', 'a');
       return;
     }
-    if (!batchMode) {
-      scanCards.forEach(function (c) { c.remove(); });
-      scanCards = [];
-      batchTotal = 0;
-    }
+    scanCards.forEach(function (c) { c.remove(); });
+    scanCards = [];
     var shown = 0;
-    items.forEach(function (it) {
-      if (it) { addCard(it, ++batchTotal); shown++; }
-    });
-    if (runMode) runChain(items);
+    items.forEach(function (it) { if (it) addCard(it, ++shown); });
     if (!isOpen) {
-      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
-      H.badge(String(batchMode ? batchTotal : shown));
+      H.toast('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.');
+      H.badge(String(shown));
     }
   }
 
@@ -390,84 +334,8 @@
     scrollDown();
   }
 
-
-  /* ---------- Rangkaian otomatis: pilih -> berikutnya ---------- */
-  function suggestedOf(it) {
-    var answer = cleanMd(it.answer).toLowerCase();
-    var opts = Array.isArray(it.options) ? it.options : [];
-    if (!opts.length && (it.type === 'tf')) opts = [{ key: 'Benar', text: 'Benar' }, { key: 'Salah', text: 'Salah' }];
-    if (!answer || !opts.length) return null;
-    for (var i = 0; i < opts.length; i++) {
-      var o = opts[i]; if (!o) continue;
-      var key = String(o.key || ''), text = cleanMd(o.text), k = key.toLowerCase();
-      if (answer === k || answer === text.toLowerCase() || (k && answer.indexOf(k + '.') === 0)) {
-        return { q: cleanMd(it.q), text: text, key: key };
-      }
-    }
-    return null;
-  }
-
-  function stopRun(msg) {
-    clearTimeout(runWatch); clearInterval(runPoll);
-    runMode = false; chainBusy = false; batchMode = false; runWaiting = false; runReady = null;
-    $('btnRun').textContent = 'Jalankan otomatis ▶';
-    add(msg + ' (' + runCount + ' soal diproses)', 'a');
-    H.toast(msg);
-  }
-
-  // Dipanggil saat tombol lanjut siap (atau batas tunggu habis): tekan lanjut, lalu tunggu halaman berganti.
-  function fireNext() {
-    if (!runMode || !runReady) return;
-    var prev = runReady.prev;
-    runReady = null;
-    clearInterval(runPoll); clearTimeout(runWatch);
-    H.next();
-    runPrev = prev; runNextAt = Date.now(); runRetry = 0; runWaiting = true; chainBusy = false;
-    runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 500);
-    runWatch = setTimeout(function () {
-      if (runMode) stopRun('Halaman tidak berganti setelah menekan lanjut. Mungkin soal terakhir, jawaban belum terpilih, atau tombol berikutnya tidak dikenali. Periksa halaman lalu lanjutkan/kirim sendiri.');
-    }, 14000);
-  }
-
-  function runChain(items) {
-    var picks = [];
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i]; if (!it) continue;
-      var conf = Number(it.confidence) || 0;
-      var sg = suggestedOf(it);
-      if (!sg || conf < RUN_MIN_CONF) {
-        stopRun('Berhenti: soal ini perlu dijawab manual (isian/AI kurang yakin).');
-        return;
-      }
-      picks.push(sg);
-    }
-    if (!picks.length) { stopRun('Berhenti: tidak ada soal yang bisa dijawab.'); return; }
-    if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
-    chainBusy = true;
-    var curHash = lastHash;
-    var n = 0;
-    (function step() {
-      if (!runMode) return;
-      if (n < picks.length) {
-        var p = picks[n++];
-        H.pick(p.q, p.text, p.key);
-        setTimeout(step, WAIT_PICK);
-        return;
-      }
-      runCount += picks.length;
-      add('Soal ' + runCount + ': dipilih. Menunggu tombol lanjut aktif…', 'a');
-      var t0 = Date.now();
-      runReady = { since: t0, minAt: t0 + BEFORE_NEXT_MIN + Math.random() * BEFORE_NEXT_JITTER, prev: curHash };
-      clearInterval(runPoll);
-      runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 350);
-      clearTimeout(runWatch);
-      runWatch = setTimeout(function () { if (runMode && runReady) fireNext(); }, READY_MAX + 2000);
-    })();
-  }
-
   /* ---------- OCR (diproses di server) ---------- */
   function ocr(b64, mime, label) {
-    if (!VIP) { add('Salin teks dari gambar khusus VIP.', 'a'); return; }
     var pending = add('Membaca teks dari ' + (label || 'foto') + '…', 'a pending');
     post('ocr', { image: b64, mime: mime || 'image/jpeg' }).then(function (r) {
       pending.remove();
@@ -506,14 +374,8 @@
   /* ---------- Dipanggil oleh aplikasi ---------- */
   window.Yasam = {
     onPageText: onPageText,
-    onPageLoaded: function () {
-      if (batchMode) setTimeout(function () { scan(false); }, 400);
-      else if (auto) setTimeout(function () { scan(false); }, 1800);
-    },
-    onContentChanged: function () {
-      if (batchMode) scan(false);
-      else if (auto) scan(false);
-    },
+    onPageLoaded: function () { if (auto) setTimeout(function () { scan(false); }, 1800); },
+    onContentChanged: function () { if (auto) scan(false); },
     onImage: function (b64, mime, label) { ocr(b64, mime, label); },
     onImageError: function (msg) { add(msg || 'Gambar tidak bisa dibaca.', 'a'); },
     onOpen: function () { isOpen = true; H.badge(''); scrollDown(); },
@@ -522,21 +384,7 @@
 
   /* ---------- Tombol ---------- */
   function refreshAuto() { $('btnAuto').textContent = 'Auto scan: ' + (auto ? 'ON' : 'OFF'); }
-  // Scan soal manual: satu kali pindai, jawaban muncul sebagai kartu; opsi diketuk sendiri oleh pengguna.
-  $('btnScan').addEventListener('click', function () {
-    if (runMode) { stopRun('Dihentikan.'); return; }
-    lastHash = 0;
-    scan(true);
-  });
-  $('btnRun').addEventListener('click', function () {
-    if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
-    if (runMode) { stopRun('Dihentikan.'); return; }
-    runMode = true; batchMode = true; chainBusy = false;
-    batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;
-    $('btnRun').textContent = 'Stop ■';
-    add('Mode otomatis aktif: scan → pilih jawaban → soal berikutnya. Ketuk Stop kapan saja. Tombol Kirim/Selesai tidak ditekan otomatis.', 'a');
-    scan(true);
-  });
+  $('btnScan').addEventListener('click', function () { scan(true); });
   $('btnAuto').addEventListener('click', function () {
     auto = !auto;
     try { localStorage.setItem('yasam_auto', auto ? '1' : '0'); } catch (e) {}

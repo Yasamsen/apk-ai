@@ -1,8 +1,6 @@
 // OCR di server: menerima gambar dari APK (base64), mengembalikan teks yang terbaca.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize } from './_tier.js';
-
 const WINDOW_MS = 60_000;
 const MAX_PER_WINDOW = 12;          // permintaan per IP per menit (best-effort, per instance)
 const MAX_IMAGE_CHARS = 4_000_000;  // ~3 MB data base64 (batas body Vercel 4,5 MB)
@@ -30,8 +28,6 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Gunakan metode POST.' });
   }
-
-  if (!authorize(req, res, 'ocr')) return;
 
   const useGemini = Boolean(process.env.GEMINI_API_KEY);
   const apiKey = useGemini ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;

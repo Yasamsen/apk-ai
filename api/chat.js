@@ -1,8 +1,6 @@
 // Proxy ke OpenAI untuk asisten AI melayang di dalam APK.
 // API key HANYA ada di Vercel (env OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize } from './_tier.js';
-
 const WINDOW_MS = 60_000;
 const MAX_PER_WINDOW = 15;      // maksimal permintaan per IP per menit (best-effort, per instance)
 const MAX_MESSAGES = 12;        // riwayat percakapan yang dikirim
@@ -45,8 +43,6 @@ export default async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Gunakan metode POST.' });
   }
-
-  if (!authorize(req, res, 'chat')) return;
 
   const useGemini = Boolean(process.env.GEMINI_API_KEY);
   const apiKey = useGemini ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;

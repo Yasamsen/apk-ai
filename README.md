@@ -110,7 +110,7 @@ Jika asisten AI aktif, panel AI punya tombol **Scan soal** dan sakelar **Auto sc
 - Gunakan untuk latihan dan belajar. Jangan dipakai pada ujian yang melarang bantuan alat.
 
 ## Tombol "Soal berikutnya"
-Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Untuk menjalankan semuanya berurutan, ketuk **Jalankan otomatis ▶**: panel memindai soal, memilih jawaban saran AI lewat `__w2aPick`, menekan tombol lanjut lewat `__w2aNext`, lalu mengulang. Otomatis berhenti jika AI kurang yakin (< 0.6), soal isian, tidak ada soal baru dalam ±10 detik, atau mencapai 100 soal; ketuk **Stop ■** kapan saja. Tombol Kirim/Selesai tidak pernah ditekan otomatis. Hanya `yasam/panel.html` yang berubah, jadi cukup deploy ulang Vercel tanpa build APK baru.
+Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Pemilihan jawaban dan perpindahan soal tetap dilakukan pengguna satu per satu.
 
 ## Key akses sebelum masuk aplikasi
 APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
@@ -123,20 +123,6 @@ APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
 - Perlu internet untuk memeriksa key. Tanpa koneksi, aplikasi tetap di layar key.
 - Matikan Deployment Protection untuk `/api/verify-key`, sama seperti `/api/chat`.
 - Batasan: ini gerbang di sisi aplikasi. Alamat website tujuan tetap ada di dalam APK, jadi orang yang membongkar APK masih bisa membuka website itu langsung. Jika website perlu benar-benar tertutup, pasang autentikasi di website tujuan.
-
-## Key VIP dan key user biasa
-Ada dua tingkatan akses, diatur lewat Environment Variables di Vercel (key tidak pernah ada di kode atau APK):
-
-| Variabel | Contoh nilai | Tingkatan |
-|---|---|---|
-| `APP_VIP_KEY` | `yasamdev` | VIP: semua fitur, tanpa antrean, batas 120 permintaan/menit |
-| `APP_ACCESS_KEY` | `travzz` | User biasa: hanya **Scan soal** manual, antre ±5 detik, batas 6 permintaan/menit |
-
-- Beberapa key per tingkatan dipisah koma, mis. `APP_ACCESS_KEY=travzz,budi123`. Hapus satu key untuk mencabut aksesnya.
-- User biasa tidak mendapat Auto scan, Soal berikutnya, Jalankan otomatis, Salin teks layar/foto (OCR), dan chat. Pembatasan dipaksa di server, jadi tidak bisa dilewati dengan mengubah panel.
-- Ubah isi paket tiap tingkatan di `api/_tier.js` (objek `PLANS`: `solve`, `chat`, `ocr`, `delayMs`, `perMin`).
-- Jika kedua variabel kosong, gerbang key mati dan semua orang dianggap VIP.
-- **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
 ## Animasi pembuka (splash) YasamDev
 Setiap kali APK dibuka, tampil animasi sekitar 2 detik: logo "Y" muncul dengan efek membal, cincin berdenyut, tulisan **YasamDev** muncul huruf demi huruf, tagline "Powered by YasamDev", dan bilah progres, lalu memudar ke website. Animasi hanya tampil saat aplikasi dibuka (bukan saat layar diputar). Teks dan durasi diubah di fungsi `showSplash` dan `DEV_CREDIT` pada `.github/workflows/build-apk.yml`.
