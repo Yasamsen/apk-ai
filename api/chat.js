@@ -72,8 +72,12 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Pertanyaan kosong.' });
   }
 
+  // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
+  const delay = auth.plan.chatDelayMs || 0;
+  if (delay > 0) await new Promise(r => setTimeout(r, delay));
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 28_000);
+  const timer = setTimeout(() => controller.abort(), 28_000 - delay);
   try {
     const endpoint = useGemini
       ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'

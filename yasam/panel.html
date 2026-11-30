@@ -218,7 +218,7 @@
 
   function greet() {
     if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
-    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual dan tanya AI (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
   }
 
   var greeted = null;
@@ -229,7 +229,8 @@
     TIER = t; VIP = t === 'vip';
     var show = VIP ? '' : 'none';
     ['btnAuto', 'btnNext', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
-    var row = document.querySelector('.inputrow'); if (row) row.style.display = show;
+    // Kolom tanya tersedia untuk VIP dan user biasa (user biasa dengan antrean).
+    var row = document.querySelector('.inputrow'); if (row) row.style.display = '';
     if (!VIP) auto = false;
     else { try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {} }
     if (typeof refreshAuto === 'function') refreshAuto();
@@ -253,7 +254,7 @@
     add(q, 'u');
     history.push({ role: 'user', content: q });
     while (history.length > 12) history.shift();
-    var pending = add('Yasam AI sedang berpikir…', 'a pending');
+    var pending = add(VIP ? 'Yasam AI sedang berpikir…' : 'Yasam AI sedang berpikir… antrean pengguna biasa, tunggu beberapa detik.', 'a pending');
     busy = true; sendBtn.classList.add('off');
     post('chat', { messages: history }).then(function (r) {
       pending.classList.remove('pending');

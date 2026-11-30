@@ -130,11 +130,11 @@ Ada dua tingkatan akses, diatur lewat Environment Variables di Vercel (key tidak
 | Variabel | Contoh nilai | Tingkatan |
 |---|---|---|
 | `APP_VIP_KEY` | `yasamdev` | VIP: semua fitur, tanpa antrean, batas 120 permintaan/menit |
-| `APP_ACCESS_KEY` | `travzz` | User biasa: hanya **Scan soal** manual, antre ±5 detik, batas 6 permintaan/menit |
+| `APP_ACCESS_KEY` | `travzz` | User biasa: **Scan soal** manual (antre ±5 detik) dan **tanya AI** (antre ±7 detik), batas 6 permintaan/menit |
 
 - Beberapa key per tingkatan dipisah koma, mis. `APP_ACCESS_KEY=travzz,budi123`. Hapus satu key untuk mencabut aksesnya.
-- User biasa tidak mendapat Auto scan, Soal berikutnya, Jalankan otomatis, Salin teks layar/foto (OCR), dan chat. Pembatasan dipaksa di server, jadi tidak bisa dilewati dengan mengubah panel.
-- Ubah isi paket tiap tingkatan di `api/_tier.js` (objek `PLANS`: `solve`, `chat`, `ocr`, `delayMs`, `perMin`).
+- User biasa tidak mendapat Auto scan, Soal berikutnya, Jalankan otomatis, dan Salin teks layar/foto (OCR). Pembatasan dipaksa di server, jadi tidak bisa dilewati dengan mengubah panel.
+- Ubah isi paket tiap tingkatan di `api/_tier.js` (objek `PLANS`: `solve`, `chat`, `ocr`, `delayMs`, `chatDelayMs`, `perMin`).
 - Jika kedua variabel kosong, gerbang key mati dan semua orang dianggap VIP.
 - **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
