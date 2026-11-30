@@ -16,9 +16,22 @@
     if (t.length < 25) return false;
     var optLines = (t.match(/(^|\n)\s*\(?[A-Ea-e][\.\)\:]\s*\S/g) || []).length;
     if (optLines >= 2) return true;
-    var hasQ = /\?|soal|pertanyaan|question|pilih|pernyataan|statement/i.test(t);
+    // Kata penanda soal, termasuk soal bacaan ("Petunjuk A ... alinea terakhir ... sebanyak ...").
+    var hasQ = /\?|soal|pertanyaan|question|pilih|pernyataan|statement|petunjuk|bacaan|alinea|paragraf|teks di atas|manakah|berapa|sebanyak|yang benar|yang tepat|\.\.\.|\u2026/i.test(t);
     var controls = document.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio],[role=option]').length;
     if (controls >= 2 && hasQ) return true;
+    // Opsi dari elemen biasa (tanpa radio / tanpa huruf A. B.): hitung elemen bergaya opsi yang terlihat.
+    if (hasQ) {
+      var cands = document.querySelectorAll('label,li,[class*=option],[class*=opsi],[class*=choice],[class*=answer],[class*=jawab],[class*=pilihan]');
+      var seen = 0;
+      for (var k = 0; k < cands.length && seen < 3; k++) {
+        var c = cands[k], tx = (c.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!tx || tx.length > 250) continue;
+        var r = c.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) seen++;
+      }
+      if (seen >= 3) return true;
+    }
     var tf = (/\bbenar\b/i.test(t) && /\bsalah\b/i.test(t)) || (/\btrue\b/i.test(t) && /\bfalse\b/i.test(t));
     return tf && hasQ;
   }

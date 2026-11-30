@@ -164,8 +164,8 @@
   // Mode otomatis: scan -> pilih jawaban (__w2aPick) -> soal berikutnya (__w2aNext) -> ulangi.
   // Berhenti sendiri bila AI kurang yakin, soal isian, tidak ada soal baru, atau batas RUN_MAX tercapai.
   // Tidak pernah menekan tombol Kirim/Selesai: kirim akhir tetap dilakukan pengguna.
-  var RUN_MAX = 100, RUN_MIN_CONF = 0.6, WAIT_PICK = 1500;
-  var BEFORE_NEXT_MIN = 2000, BEFORE_NEXT_JITTER = 1000, READY_MAX = 9000; // ms: jeda sebelum lanjut, maks tunggu tombol aktif
+  var RUN_MAX = 100, RUN_MIN_CONF = 0.6, WAIT_PICK = 500;
+  var BEFORE_NEXT_MIN = 600, BEFORE_NEXT_JITTER = 300, READY_MAX = 6000; // ms: jeda sebelum lanjut, maks tunggu tombol aktif
   var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
   var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
   var runReady = null; // {since, minAt, prev} saat menunggu tombol lanjut aktif
@@ -252,7 +252,7 @@
 
   function scan(manual) {
     if (scanBusy) { if (manual) H.toast('Sedang memindai...'); return; }
-    if (!manual && Date.now() - lastAt < 1200) return;
+    if (!manual && Date.now() - lastAt < (runMode ? 300 : 1200)) return;
     scanBusy = true; pendingManual = manual;
     clearTimeout(scanGuard);
     scanGuard = setTimeout(function () { scanBusy = false; }, 10000);
@@ -288,7 +288,7 @@
       if (h === runPrev) {
         // Halaman belum berganti: coba tekan lanjut lagi (tombol bisa baru aktif / halaman lambat), maks 2 kali.
         var age = Date.now() - runNextAt;
-        if (runRetry < 2 && age > 3500 * (runRetry + 1)) { runRetry++; H.next(); }
+        if (runRetry < 2 && age > 2000 * (runRetry + 1)) { runRetry++; H.next(); }
         scanBusy = false; return;
       }
       runWaiting = false; clearInterval(runPoll); clearTimeout(runWatch);
@@ -411,7 +411,7 @@
     clearInterval(runPoll); clearTimeout(runWatch);
     H.next();
     runPrev = prev; runNextAt = Date.now(); runRetry = 0; runWaiting = true; chainBusy = false;
-    runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 1200);
+    runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 500);
     runWatch = setTimeout(function () {
       if (runMode) stopRun('Halaman tidak berganti setelah menekan lanjut. Mungkin soal terakhir, jawaban belum terpilih, atau tombol berikutnya tidak dikenali. Periksa halaman lalu lanjutkan/kirim sendiri.');
     }, 14000);
@@ -447,9 +447,9 @@
       var t0 = Date.now();
       runReady = { since: t0, minAt: t0 + BEFORE_NEXT_MIN + Math.random() * BEFORE_NEXT_JITTER, prev: curHash };
       clearInterval(runPoll);
-      runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 700);
+      runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 350);
       clearTimeout(runWatch);
-      runWatch = setTimeout(function () { if (runMode && runReady) fireNext(); }, READY_MAX + 3000);
+      runWatch = setTimeout(function () { if (runMode && runReady) fireNext(); }, READY_MAX + 2000);
     })();
   }
 
@@ -494,7 +494,7 @@
   window.Yasam = {
     onPageText: onPageText,
     onPageLoaded: function () {
-      if (batchMode) setTimeout(function () { scan(false); }, 900);
+      if (batchMode) setTimeout(function () { scan(false); }, 400);
       else if (auto) setTimeout(function () { scan(false); }, 1800);
     },
     onContentChanged: function () {
