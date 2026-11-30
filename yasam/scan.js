@@ -23,9 +23,25 @@
     return tf && hasQ;
   }
 
+  // Tombol "lanjut" yang terlihat & aktif (null bila belum ada / masih nonaktif).
+  function findNext() {
+    var cands = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
+    for (var i = 0; i < cands.length; i++) {
+      var c = cands[i];
+      var t = String(c.tagName === 'INPUT' ? c.value : c.textContent).replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 30) continue;
+      if (c.disabled || c.getAttribute('aria-disabled') === 'true' || /(^|\s)disabled(\s|$)/.test(c.className || '')) continue;
+      var r = c.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (/^(lanjut|lanjutkan|continue|>|>>|\u203a|\u00bb|\u2192)$/i.test(t) || /(next|selanjutnya|berikutnya)/i.test(t)) return c;
+    }
+    return null;
+  }
+
   window.__w2aScan = function () {
     var t = pageText();
-    return { quiz: looksLikeQuiz(t), text: t };
+    var checked = document.querySelectorAll('input[type=radio]:checked,input[type=checkbox]:checked,[aria-checked=true]').length;
+    return { quiz: looksLikeQuiz(t), text: t, nextReady: !!findNext(), checked: checked };
   };
 
   function findQuestionNode(qn) {
@@ -127,19 +143,11 @@
   // Dipanggil saat pengguna mengetuk "Soal berikutnya" di panel: menekan SATU tombol lanjut di halaman.
   window.__w2aNext = function () {
     try {
-      var cands = document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit]');
-      for (var i = 0; i < cands.length; i++) {
-        var c = cands[i];
-        var t = String(c.tagName === 'INPUT' ? c.value : c.textContent).replace(/\s+/g, ' ').trim();
-        if (!t || t.length > 30) continue;
-        if (c.disabled || c.getAttribute('aria-disabled') === 'true') continue;
-        var r = c.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) continue;
-        if (/^(lanjut|lanjutkan|continue|>|>>|\u203a|\u00bb|\u2192)$/i.test(t) || /(next|selanjutnya|berikutnya)/i.test(t)) {
-          try { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-          fireClick(c);
-          return 'ok';
-        }
+      var c = findNext();
+      if (c) {
+        try { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+        fireClick(c);
+        return 'ok';
       }
     } catch (e) {}
     return 'notfound';
