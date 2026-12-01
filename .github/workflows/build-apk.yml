@@ -195,10 +195,6 @@ jobs:
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
           import android.graphics.Canvas;
-          import com.google.mlkit.vision.common.InputImage;
-          import com.google.mlkit.vision.text.TextRecognition;
-          import com.google.mlkit.vision.text.TextRecognizer;
-          import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
           import java.io.ByteArrayOutputStream;
 
           public class MainActivity extends Activity {
@@ -233,7 +229,6 @@ jobs:
               private TextView aiSendButton;
               private boolean aiBusy = false;
               private final ArrayList<String[]> aiHistory = new ArrayList<>();
-              private TextRecognizer textRecognizer;
               private String unlockScript;
               private volatile boolean awaitingBlobOcr = false;
               private boolean aiHidden = false;
@@ -241,7 +236,6 @@ jobs:
               private WebView panelWeb;
               private boolean panelOpen = false, panelLoaded = false;
               private String ocrLabel = "foto";
-              private Bitmap lastOcrBitmap;
               private final class BlobDownloadBridge {
                   @JavascriptInterface public void saveBlob(String dataUrl, String requestedName, String requestedMime) {
                       new Thread(() -> {
@@ -893,7 +887,6 @@ jobs:
                   @JavascriptInterface public void close() { runOnUiThread(() -> closePanelWeb()); }
                   @JavascriptInterface public void hide() { runOnUiThread(() -> { closePanelWeb(); setAiHidden(true, true); }); }
                   @JavascriptInterface public void captureScreen() { runOnUiThread(() -> startScreenOcr()); }
-                  @JavascriptInterface public void ocrLocal() { runOnUiThread(() -> { if (lastOcrBitmap != null) runOcrLocal(lastOcrBitmap); }); }
                   @JavascriptInterface public void badge(final String text) {
                       runOnUiThread(() -> { if (aiFab instanceof TextView) ((TextView) aiFab).setText(text == null || text.isEmpty() ? "Y" : text); });
                   }
@@ -1784,8 +1777,7 @@ jobs:
               }
 
               private void runOcr(final Bitmap source) {
-                  if (panelWeb == null) { runOcrLocal(source); return; }
-                  lastOcrBitmap = source;
+                  if (panelWeb == null) { toast("OCR butuh Yasam AI aktif dan koneksi internet"); return; }
                   new Thread(() -> {
                       String b64 = null;
                       try {
@@ -1805,48 +1797,11 @@ jobs:
                       }
                       final String data = b64;
                       runOnUiThread(() -> {
-                          if (data == null) { runOcrLocal(source); return; }
+                          if (data == null) { toast("Gagal menyiapkan gambar untuk OCR"); return; }
                           if (!panelOpen) openPanelWeb();
                           sendToPanel("onImage", JSONObject.quote(data) + "," + JSONObject.quote("image/jpeg") + "," + JSONObject.quote(ocrLabel));
                       });
                   }).start();
-              }
-
-              // Cadangan: OCR di perangkat (ML Kit), dipakai jika server OCR tidak bisa dihubungi.
-              private void runOcrLocal(Bitmap source) {
-                  try {
-                      Bitmap bmp = prepareForOcr(source);
-                      if (bmp == null) { toast("Gambar tidak valid"); return; }
-                      if (textRecognizer == null) textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                      textRecognizer.process(InputImage.fromBitmap(bmp, 0))
-                              .addOnSuccessListener(result -> showOcrResult(result.getText()))
-                              .addOnFailureListener(e -> {
-                                  android.util.Log.e("Web2APK", "OCR gagal", e);
-                                  toast("Gagal membaca teks dari foto");
-                              });
-                  } catch (Throwable t) {
-                      android.util.Log.e("Web2APK", "OCR error", t);
-                      toast("Gagal membaca teks dari foto");
-                  }
-              }
-
-              private void showOcrResult(String text) {
-                  if (text == null || text.trim().isEmpty()) { toast("Tidak ada teks yang terbaca pada foto"); return; }
-                  final String finalText = text.trim();
-                  ScrollView scroll = new ScrollView(this);
-                  TextView tv = new TextView(this);
-                  tv.setText(finalText);
-                  tv.setTextIsSelectable(true);
-                  tv.setTextSize(15f);
-                  tv.setTextColor(Color.parseColor("#111111"));
-                  tv.setPadding(dp(20), dp(12), dp(20), dp(12));
-                  scroll.addView(tv);
-                  new AlertDialog.Builder(this)
-                          .setTitle("Teks dari foto")
-                          .setView(scroll)
-                          .setPositiveButton("Salin semua", (d, w) -> copyToClipboard("Teks dari foto", finalText))
-                          .setNegativeButton("Tutup", null)
-                          .show();
               }
 
               private void copyToClipboard(String label, String text) {
@@ -2206,9 +2161,6 @@ jobs:
               versionCode 1
               versionName "1.0"
             }
-          }
-          dependencies {
-            implementation 'com.google.mlkit:text-recognition:16.0.1'
           }
           EOF
 
