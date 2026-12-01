@@ -88,11 +88,10 @@ Tombol **Scan** di samping kolom URL memanggil `/api/scan`, yang membaca halaman
 Semua APK hasil build sekarang punya dua kemampuan salin teks, tanpa pengaturan tambahan:
 
 - **Teks halaman**: tekan lama pada teks, geser pegangan untuk memilih, lalu ketuk **Salin**. Pemilihan teks dipaksa aktif di semua elemen, bahkan di website yang memasang `user-select: none` atau memblokir `selectstart`, `copy`, dan `contextmenu`. Skrip pembukanya ada di `web2apk_unlock.js` (dibuat otomatis oleh workflow) dan dijalankan setiap halaman dimuat, termasuk iframe satu origin.
-- **Teks pada foto (OCR)**: tekan lama pada foto, lalu pilih **Salin teks dari foto ini** atau **Salin teks dari seluruh layar**. Hasilnya tampil di jendela yang teksnya bisa dipilih, dengan tombol **Salin semua**. OCR memakai ML Kit Text Recognition yang modelnya ikut di dalam APK, jadi jalan offline.
+- **Teks pada foto (OCR)**: tekan lama pada foto, lalu pilih **Salin teks dari foto ini** atau **Salin teks dari seluruh layar**. Hasilnya tampil di jendela yang teksnya bisa dipilih, dengan tombol **Salin semua**. OCR dijalankan di server (`/api/ocr`, memakai Gemini/OpenAI vision), jadi butuh internet. Model OCR tidak lagi dibundel di APK sehingga ukuran APK jauh lebih kecil.
 
 Catatan:
-- OCR bawaan membaca huruf Latin (Indonesia, Inggris, dll.). Untuk huruf Mandarin, Jepang, Korea, atau Devanagari, tambahkan dependency ML Kit yang sesuai di `app/build.gradle` pada workflow.
-- Ukuran APK bertambah karena model OCR ikut dibundel.
+- Bahasa yang terbaca mengikuti kemampuan model AI di server, jadi tidak terbatas huruf Latin.
 - Jika foto tidak bisa diunduh langsung (misalnya diblokir server), aplikasi otomatis memindai tampilan layar sebagai gantinya.
 - Foto yang ditutup lapisan transparan oleh website bisa gagal terdeteksi sebagai foto saat ditekan lama. Pakai **Salin teks dari seluruh layar** dari foto lain, atau minta saya tambahkan tombol OCR melayang.
 
@@ -173,7 +172,7 @@ APK hanya berisi cangkang kecil: WebView website, tombol melayang "Y", dan jemba
 Yang tetap butuh build APK baru: perubahan di `MainActivity` (animasi splash, tombol melayang, gerbang key, jembatan native).
 
 Catatan:
-- OCR memakai `GEMINI_API_KEY` atau `OPENAI_API_KEY` yang sama dengan chat. Gambar diperkecil (maks sisi 1800 px, JPEG) sebelum dikirim. Jika server OCR gagal, aplikasi mencoba OCR di perangkat (ML Kit) sebagai cadangan.
+- OCR memakai `GEMINI_API_KEY` atau `OPENAI_API_KEY` yang sama dengan chat. Gambar diperkecil (maks sisi 1800 px, JPEG) sebelum dikirim. Tidak ada OCR cadangan di perangkat; jika server OCR gagal atau tidak ada internet, OCR tidak berjalan.
 - Matikan Deployment Protection untuk `/yasam/*` dan `/api/ocr` (sama seperti `/api/chat`), kalau tidak panel tidak bisa dimuat.
 - Skrip scan/unlock diunduh dari server saat aplikasi dibuka. Jika gagal, skrip bawaan APK dipakai.
 - Karena kode panel dimuat dari server, jaga akun GitHub/Vercel dengan 2FA: siapa pun yang bisa mengubah file di `yasam/` bisa mengubah perilaku aplikasi.
