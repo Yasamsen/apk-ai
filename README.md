@@ -130,12 +130,28 @@ Ada dua tingkatan akses, diatur lewat Environment Variables di Vercel (key tidak
 | Variabel | Contoh nilai | Tingkatan |
 |---|---|---|
 | `APP_VIP_KEY` | `yasamdev` | VIP: semua fitur, tanpa antrean, batas 120 permintaan/menit |
-| `APP_ACCESS_KEY` | `travzz` | User biasa: **Scan soal** manual (antre ±5 detik) dan **tanya AI** (antre ±7 detik), batas 6 permintaan/menit |
+| `APP_ACCESS_KEY` | `travzz` | User biasa: **Scan soal** manual (antre ±5 detik), **Soal berikutnya**, dan **tanya AI** (antre ±5 detik), batas 6 permintaan/menit |
 
 - Beberapa key per tingkatan dipisah koma, mis. `APP_ACCESS_KEY=travzz,budi123`. Hapus satu key untuk mencabut aksesnya.
 - User biasa tidak mendapat Auto scan, Soal berikutnya, Jalankan otomatis, dan Salin teks layar/foto (OCR). Pembatasan dipaksa di server, jadi tidak bisa dilewati dengan mengubah panel.
 - Ubah isi paket tiap tingkatan di `api/_tier.js` (objek `PLANS`: `solve`, `chat`, `ocr`, `delayMs`, `chatDelayMs`, `perMin`).
+- Lama tunggu user biasa diatur lewat Vercel: `USER_SCAN_DELAY_SEC` (Scan soal, bawaan 5) dan `USER_CHAT_DELAY_SEC` (tanya AI, bawaan 5), dalam detik, batas 0-20. Redeploy setelah mengubah.
 - Jika kedua variabel kosong, gerbang key mati dan semua orang dianggap VIP.
+
+### Token & model AI per tingkatan
+Token disimpan di Vercel (Environment Variables), tidak pernah masuk APK. Semua bersifat opsional:
+
+| Variabel | Fungsi |
+|---|---|
+| `GEMINI_API_KEY_VIP` / `OPENAI_API_KEY_VIP` | Token khusus **VIP** |
+| `GEMINI_API_KEY_USER` / `OPENAI_API_KEY_USER` | Token khusus **user biasa** |
+| `GEMINI_MODEL_VIP` / `OPENAI_MODEL_VIP` | Model khusus VIP |
+| `GEMINI_MODEL_USER` / `OPENAI_MODEL_USER` | Model khusus user biasa |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GEMINI_MODEL` / `OPENAI_MODEL` | Cadangan: dipakai kedua tingkatan bila versi khususnya kosong |
+
+Token khusus tingkatan menang atas token umum. Jika satu tingkatan punya token Gemini dan GPT sekaligus, Gemini yang dipakai. Contoh: VIP pakai GPT dan user pakai Gemini cukup dengan `OPENAI_API_KEY_VIP` + `GEMINI_API_KEY_USER`. Redeploy setelah mengubah.
+
+**Cadangan otomatis:** bila token VIP kena limit/kuota (error 429/402) atau ditolak (401/403), permintaan VIP otomatis dicoba lagi dengan token user biasa. User biasa tidak pernah memakai token VIP. Error lain (mis. 500) tidak memicu pindah token.
 - **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
 ## Animasi pembuka (splash) YasamDev

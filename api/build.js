@@ -1,3 +1,5 @@
+import { anyAiKey } from './_tier.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -47,8 +49,8 @@ export default async function handler(req, res) {
 
   let aiEndpoint = '';
   if (aiEnabled) {
-    if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) {
-      return res.status(400).json({ error: 'Asisten AI aktif, tetapi GEMINI_API_KEY (atau OPENAI_API_KEY) belum diatur di Environment Variables Vercel.' });
+    if (!anyAiKey()) {
+      return res.status(400).json({ error: 'Asisten AI aktif, tetapi token AI (GEMINI_API_KEY / OPENAI_API_KEY, atau versi _VIP / _USER) belum diatur di Environment Variables Vercel.' });
     }
     aiEndpoint = process.env.AI_ENDPOINT || '';
     if (!aiEndpoint) {

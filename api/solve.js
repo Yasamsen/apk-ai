@@ -1,7 +1,7 @@
 // Scan soal: menerima teks halaman dari APK, mengembalikan soal yang terdeteksi + jawaban saran dari AI.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize } from './_tier.js';
+import { authorize, aiChain, callAi } from './_tier.js';
 
 const WINDOW_MS = 60_000;
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
@@ -88,14 +88,11 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Gunakan metode POST.' });
   }
 
-  const useGemini = Boolean(process.env.GEMINI_API_KEY);
-  const apiKey = useGemini ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
-  const providerName = useGemini ? 'Gemini' : 'OpenAI';
-  if (!apiKey) return res.status(500).json({ error: 'Layanan AI belum dikonfigurasi di server.' });
-
   const auth = authorize(req, res, 'solve');
   if (!auth) return;
   const { tier, plan } = auth;
+
+  if (!aiChain(tier).length) return res.status(500).json({ error: 'Layanan AI belum dikonfigurasi di server.' });
 
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
   if (limited(`${tier}:${ip}`, plan.perMin)) return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi sebentar.' });
@@ -113,35 +110,16 @@ export default async function handler(req, res) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 28_000 - plan.delayMs);
   try {
-    const endpoint = useGemini
-      ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
-      : 'https://api.openai.com/v1/chat/completions';
-    const models = useGemini
-      ? [...new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'].filter(Boolean))]
-      : [process.env.OPENAI_MODEL || 'gpt-4o-mini'];
     const messages = [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: `<<<HALAMAN\n${text}\nHALAMAN>>>` }
     ];
 
-    let upstream;
-    let data = {};
-    for (let i = 0; i < models.length; i++) {
-      const payload = useGemini
-        ? { model: models[i], messages, max_tokens: 4000, reasoning_effort: plan.reasoning }
-        : { model: models[i], messages, max_completion_tokens: 2000 };
-      upstream = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      data = await upstream.json().catch(() => ({}));
-      if (upstream.ok) break;
-      console.error(`${providerName} solve error`, models[i], upstream.status, JSON.stringify(data).slice(0, 500));
-      const keyProblem = upstream.status === 401 || upstream.status === 403;
-      if (keyProblem || i === models.length - 1) break;
-    }
+    const result = await callAi(tier, (cfg, model) => cfg.useGemini
+      ? { model, messages: messages, max_tokens: 4000, reasoning_effort: plan.reasoning }
+      : { model, messages: messages, max_completion_tokens: 2000 }, controller.signal, 'solve');
+    const { upstream, data, cfg } = result;
+    const providerName = cfg.providerName;
     if (!upstream.ok) {
       const msg = upstream.status === 429
         ? `Kuota/batas permintaan ${providerName} tercapai. Coba lagi nanti.`
