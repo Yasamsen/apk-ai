@@ -146,11 +146,16 @@ Token disimpan di Vercel (Environment Variables), tidak pernah masuk APK. Semua 
 | `GEMINI_API_KEY_USER` / `OPENAI_API_KEY_USER` | Token khusus **user biasa** |
 | `GEMINI_MODEL_VIP` / `OPENAI_MODEL_VIP` | Model khusus VIP |
 | `GEMINI_MODEL_USER` / `OPENAI_MODEL_USER` | Model khusus user biasa |
-| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GEMINI_MODEL` / `OPENAI_MODEL` | Cadangan: dipakai kedua tingkatan bila versi khususnya kosong |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GEMINI_MODEL` / `OPENAI_MODEL` | **Cadangan bersama** (Gemini dan GPT): dipakai bila token tingkatan habis/limit |
+| `AI_COOLDOWN_SEC` | Lama token yang kena limit dilewati dulu, detik (bawaan 60, `0` = mati) |
 
-Token khusus tingkatan menang atas token umum. Jika satu tingkatan punya token Gemini dan GPT sekaligus, Gemini yang dipakai. Contoh: VIP pakai GPT dan user pakai Gemini cukup dengan `OPENAI_API_KEY_VIP` + `GEMINI_API_KEY_USER`. Redeploy setelah mengubah.
+Semua token boleh diisi sekaligus (Gemini dan GPT, di tiap kelompok). Redeploy setelah mengubah.
 
-**Cadangan otomatis:** bila token VIP kena limit/kuota (error 429/402) atau ditolak (401/403), permintaan VIP otomatis dicoba lagi dengan token user biasa. User biasa tidak pernah memakai token VIP. Error lain (mis. 500) tidak memicu pindah token.
+**Urutan pemakaian token** (pindah ke berikutnya hanya bila kena limit/kuota 429/402 atau ditolak 401/403; di tiap kelompok Gemini dicoba dulu, lalu GPT):
+- **VIP:** token VIP, lalu cadangan bersama, lalu token user biasa.
+- **User biasa:** token user biasa, lalu cadangan bersama. Tidak pernah memakai token VIP.
+
+Token yang baru kena limit dilewati selama `AI_COOLDOWN_SEC` supaya permintaan berikutnya tidak menunggu. Error lain (mis. 500) tidak memicu pindah token.
 - **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
 ## Animasi pembuka (splash) YasamDev
