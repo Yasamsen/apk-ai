@@ -122,15 +122,29 @@ const isCooling = cfg => (coolingUntil.get(cfg.apiKey) || 0) > Date.now();
 // Nama token untuk penanda log, mis. "VIP/Gemini" atau "CADANGAN/OpenAI". Isi token tidak pernah ditulis ke log.
 const tag = cfg => `${cfg.scope}/${cfg.providerName}`;
 
+// Info token yang dipakai untuk sebuah hasil callAi, dikirim ke aplikasi supaya label bisa ditampilkan.
+// Hanya nama (VIP / USER / CADANGAN dan Gemini / OpenAI), tidak pernah isi token.
+//   token    : kelompok token yang menjawab
+//   provider : Gemini atau OpenAI
+//   fallback : true bila ada token lain yang habis/limit/ditolak sebelumnya
+//   failed   : daftar token yang gagal lebih dulu
+export function aiSource(result) {
+  if (!result || !result.cfg) return null;
+  const failed = (result.failed || []).map(f => ({ token: f.token, provider: f.provider }));
+  return { token: result.cfg.scope, provider: result.cfg.providerName, fallback: failed.length > 0, failed };
+}
+
 // Memanggil AI dengan rantai token di atas. makePayload(cfg, model) membuat isi permintaan.
 export async function callAi(tier, makePayload, signal, label) {
   const chain = aiChain(tier);
   let last = null;
+  const failed = []; // token yang habis/limit/ditolak/dilewati sebelum hasil akhir, untuk label di aplikasi
   for (let c = 0; c < chain.length; c++) {
     const cfg = chain[c];
     const isLast = c === chain.length - 1;
     if (!isLast && isCooling(cfg)) {
       console.warn(`[AI] LEWATI ${label} | tier=${tier} | token=${tag(cfg)} | masih cooldown (habis/limit)`);
+      failed.push({ token: cfg.scope, provider: cfg.providerName });
       continue;
     }
     let upstream;
@@ -148,7 +162,7 @@ export async function callAi(tier, makePayload, signal, label) {
       const keyProblem = upstream.status === 401 || upstream.status === 403;
       if (keyProblem || i === cfg.models.length - 1) break;
     }
-    last = { upstream, data, cfg, fellBack: c > 0 };
+    last = { upstream, data, cfg, fellBack: c > 0, failed };
     if (upstream.ok) {
       const note = c > 0 ? ' | PAKAI TOKEN CADANGAN (token sebelumnya habis/limit)' : '';
       console.info(`[AI] OK ${label} | tier=${tier} | token=${tag(cfg)}${note}`);
@@ -158,6 +172,7 @@ export async function callAi(tier, makePayload, signal, label) {
       console.error(`[AI] ERROR ${label} | tier=${tier} | token=${tag(cfg)} | status=${upstream.status} (bukan limit, tidak pindah token)`);
       return last;
     }
+    failed.push({ token: cfg.scope, provider: cfg.providerName });
     const wait = cooldownMs();
     if (wait > 0) coolingUntil.set(cfg.apiKey, Date.now() + wait);
     const why = upstream.status === 401 || upstream.status === 403 ? 'DITOLAK (token salah/dicabut)' : 'HABIS/LIMIT';

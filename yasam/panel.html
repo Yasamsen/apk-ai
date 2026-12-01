@@ -89,6 +89,9 @@
   .note{margin-top:6px;font-size:12px;color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere}
   .card .row{display:flex;gap:8px;margin-top:8px}
   .card .row .chip{flex:1}
+  /* Label token AI yang menjawab (VIP / pengguna / cadangan); kuning bila token lain habis atau memakai cadangan */
+  .src{margin-top:6px;font-size:11px;color:var(--mut);-webkit-user-select:none;user-select:none}
+  .src.bk{color:#FBBF24}
   .ocrtext{
     margin-top:6px;padding:8px 10px;border-radius:12px;background:var(--deep);border:1px solid var(--line2);
     white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;font-size:14px;
@@ -114,7 +117,7 @@
 <body>
 <header>
   <div class="avatar">Y</div>
-  <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v5</small></div>
+  <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v6</small></div>
   <button class="ib" id="btnHide" aria-label="Sembunyikan">
     <svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.1A9.8 9.8 0 0112 5c5 0 9 4.5 10 7a11 11 0 01-3.2 4.2M6.1 6.1A11 11 0 002 12c1 2.5 5 7 10 7a9.7 9.7 0 004.1-.9"/></svg>
   </button>
@@ -182,6 +185,24 @@
   var runChecked = 0;  // jumlah jawaban terpilih sebelum lanjut (untuk mendeteksi reset pilihan)
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
+
+  /* ---------- Label sumber AI (token yang menjawab) ---------- */
+  var SRC_NAME = { VIP: 'VIP', USER: 'pengguna', CADANGAN: 'cadangan' };
+  function srcName(t) { return SRC_NAME[t] || String(t || '').toLowerCase(); }
+  function srcProv(p) { return p === 'OpenAI' ? 'GPT' : String(p || ''); }
+  function addSrc(parent, src) {
+    if (!src || !src.token) return;
+    var fails = Array.isArray(src.failed) ? src.failed : [];
+    var bk = src.token === 'CADANGAN' || fails.length > 0;
+    var text = (bk ? '⚠ ' : '') + 'AI ' + srcName(src.token) + ' · ' + srcProv(src.provider);
+    if (fails.length) {
+      text += ' — ' + fails.map(function (f) { return srcName(f.token) + ' ' + srcProv(f.provider); }).join(', ') + ' habis/limit';
+    }
+    var d = document.createElement('div');
+    d.className = 'src' + (bk ? ' bk' : '');
+    d.textContent = text;
+    parent.appendChild(d);
+  }
 
   function cleanMd(t) {
     return String(t || '')
@@ -263,6 +284,7 @@
     post('chat', { messages: history }).then(function (r) {
       pending.classList.remove('pending');
       pending.textContent = cleanMd(r.reply);
+      addSrc(pending, r.src);
       history.push({ role: 'assistant', content: r.reply });
     }, function (e) {
       pending.classList.remove('pending');
@@ -332,7 +354,7 @@
     post('solve', { text: text }).then(function (r) {
       if (pending) pending.remove();
       scanBusy = false;
-      showResults(r.items, manual || batchMode);
+      showResults(r.items, manual || batchMode, r.src);
     }, function (e) {
       if (pending) pending.remove();
       scanBusy = false;
@@ -340,7 +362,7 @@
     });
   }
 
-  function showResults(items, manual) {
+  function showResults(items, manual, src) {
     if (!items || !items.length) {
       if (manual) add('Tidak ada soal yang dikenali di halaman ini.', 'a');
       return;
@@ -352,7 +374,7 @@
     }
     var shown = 0;
     items.forEach(function (it) {
-      if (it) { addCard(it, ++batchTotal); shown++; }
+      if (it) { addCard(it, ++batchTotal, src); shown++; }
     });
     if (runMode) runChain(items);
     if (!isOpen) {
@@ -361,7 +383,7 @@
     }
   }
 
-  function addCard(it, number) {
+  function addCard(it, number, src) {
     var q = cleanMd(it.q), type = it.type || 'mcq', answer = cleanMd(it.answer), note = cleanMd(it.note);
     var conf = Number(it.confidence) || 0;
     var opts = Array.isArray(it.options) ? it.options : [];
@@ -404,6 +426,7 @@
       nv.textContent = extra.trim();
       card.appendChild(nv);
     }
+    addSrc(card, src);
     msgs.appendChild(card);
     scanCards.push(card);
     scrollDown();
@@ -512,6 +535,7 @@
       close.addEventListener('click', function () { card.remove(); });
       row.appendChild(copy); row.appendChild(close);
       card.appendChild(t); card.appendChild(body); card.appendChild(row);
+      addSrc(card, r.src);
       msgs.appendChild(card);
       scrollDown();
     }, function (e) {

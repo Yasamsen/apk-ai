@@ -167,6 +167,11 @@ Token yang baru kena limit dilewati selama `AI_COOLDOWN_SEC` supaya permintaan b
 | `[AI] DITOLAK ...` | Token salah atau dicabut (401/403), lanjut ke token berikutnya |
 | `[AI] LEWATI ...` | Token dilewati karena masih masa cooldown |
 | `[AI] SEMUA TOKEN HABIS` | Tidak ada token yang bisa dipakai, pengguna mendapat error |
+
+**Label di aplikasi:** di bawah setiap jawaban chat, kartu soal (Scan soal), dan hasil OCR, panel Yasam AI menampilkan token yang menjawab. Server mengirimnya lewat field `src` (hanya nama, tidak pernah isi token). Tidak perlu build APK baru karena panel dimuat dari server.
+- `AI VIP · Gemini`: dijawab token VIP. `AI pengguna · GPT`: dijawab token user biasa.
+- `⚠ AI cadangan · GPT — VIP Gemini, VIP GPT habis/limit` (warna kuning): dijawab token cadangan karena token yang disebutkan habis, limit, atau ditolak.
+- Bila semua token habis, pengguna melihat pesan "Semua token AI sedang habis/limit".
 - **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
 ## Animasi pembuka (splash) YasamDev

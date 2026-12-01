@@ -1,7 +1,7 @@
 // Proxy ke OpenAI untuk asisten AI melayang di dalam APK.
 // API key HANYA ada di Vercel (env OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize, aiChain, callAi } from './_tier.js';
+import { authorize, aiChain, callAi, aiSource } from './_tier.js';
 
 const WINDOW_MS = 60_000;
 const MAX_MESSAGES = 12;        // riwayat percakapan yang dikirim
@@ -81,17 +81,16 @@ export default async function handler(req, res) {
     const result = await callAi(auth.tier, (cfg, model) => cfg.useGemini
       ? { model, messages: base, max_tokens: 1500, reasoning_effort: 'low' }
       : { model, messages: base, max_completion_tokens: 800 }, controller.signal, 'chat');
-    const { upstream, data, cfg } = result;
-    const providerName = cfg.providerName;
+    const { upstream, data } = result;
     if (!upstream.ok) {
-      const msg = upstream.status === 429
-        ? `Kuota/batas permintaan ${providerName} tercapai. Coba lagi nanti.`
+      const msg = [402, 429].includes(upstream.status)
+        ? 'Semua token AI sedang habis/limit. Coba lagi beberapa saat lagi.'
         : 'Layanan AI sedang bermasalah. Coba lagi nanti.';
       return res.status(502).json({ error: msg });
     }
     const reply = stripMarkdown(data?.choices?.[0]?.message?.content);
     if (!reply) return res.status(502).json({ error: 'AI tidak mengirim jawaban. Coba lagi.' });
-    return res.status(200).json({ reply });
+    return res.status(200).json({ reply, src: aiSource(result) });
   } catch (err) {
     const timedOut = err?.name === 'AbortError';
     console.error('chat failed', err);

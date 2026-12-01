@@ -1,7 +1,7 @@
 // OCR di server: menerima gambar dari APK (base64), mengembalikan teks yang terbaca.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize, aiChain, callAi } from './_tier.js';
+import { authorize, aiChain, callAi, aiSource } from './_tier.js';
 
 const WINDOW_MS = 60_000;
 const MAX_IMAGE_CHARS = 4_000_000;  // ~3 MB data base64 (batas body Vercel 4,5 MB)
@@ -66,18 +66,17 @@ export default async function handler(req, res) {
     const result = await callAi(auth.tier, (cfg, model) => cfg.useGemini
       ? { model, messages: messages, max_tokens: 4000, reasoning_effort: 'low' }
       : { model, messages: messages, max_completion_tokens: 3000 }, controller.signal, 'ocr');
-    const { upstream, data, cfg } = result;
-    const providerName = cfg.providerName;
+    const { upstream, data } = result;
     if (!upstream.ok) {
-      const msg = upstream.status === 429
-        ? `Kuota/batas permintaan ${providerName} tercapai. Coba lagi nanti.`
+      const msg = [402, 429].includes(upstream.status)
+        ? 'Semua token AI sedang habis/limit. Coba lagi beberapa saat lagi.'
         : 'Layanan OCR sedang bermasalah. Coba lagi nanti.';
       return res.status(502).json({ error: msg });
     }
     let text = String(data?.choices?.[0]?.message?.content || '')
       .replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
-    if (!text || text === '[TIDAK ADA TEKS]') return res.status(200).json({ text: '' });
-    return res.status(200).json({ text });
+    if (!text || text === '[TIDAK ADA TEKS]') return res.status(200).json({ text: '', src: aiSource(result) });
+    return res.status(200).json({ text, src: aiSource(result) });
   } catch (err) {
     const timedOut = err?.name === 'AbortError';
     console.error('ocr failed', err);

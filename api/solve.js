@@ -1,7 +1,7 @@
 // Scan soal: menerima teks halaman dari APK, mengembalikan soal yang terdeteksi + jawaban saran dari AI.
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
-import { authorize, aiChain, callAi } from './_tier.js';
+import { authorize, aiChain, callAi, aiSource } from './_tier.js';
 
 const WINDOW_MS = 60_000;
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
@@ -118,17 +118,16 @@ export default async function handler(req, res) {
     const result = await callAi(tier, (cfg, model) => cfg.useGemini
       ? { model, messages: messages, max_tokens: 4000, reasoning_effort: plan.reasoning }
       : { model, messages: messages, max_completion_tokens: 2000 }, controller.signal, 'solve');
-    const { upstream, data, cfg } = result;
-    const providerName = cfg.providerName;
+    const { upstream, data } = result;
     if (!upstream.ok) {
-      const msg = upstream.status === 429
-        ? `Kuota/batas permintaan ${providerName} tercapai. Coba lagi nanti.`
+      const msg = [402, 429].includes(upstream.status)
+        ? 'Semua token AI sedang habis/limit. Coba lagi beberapa saat lagi.'
         : 'Layanan AI sedang bermasalah. Coba lagi nanti.';
       return res.status(502).json({ error: msg });
     }
     const items = parseItems(data?.choices?.[0]?.message?.content);
     if (!items) return res.status(502).json({ error: 'AI mengirim format yang tidak valid. Coba scan lagi.' });
-    return res.status(200).json({ items });
+    return res.status(200).json({ items, src: aiSource(result) });
   } catch (err) {
     const timedOut = err?.name === 'AbortError';
     console.error('solve failed', err);
