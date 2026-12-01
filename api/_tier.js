@@ -119,6 +119,8 @@ const cooldownMs = () => {
 };
 const coolingUntil = new Map();
 const isCooling = cfg => (coolingUntil.get(cfg.apiKey) || 0) > Date.now();
+// Nama token untuk penanda log, mis. "VIP/Gemini" atau "CADANGAN/OpenAI". Isi token tidak pernah ditulis ke log.
+const tag = cfg => `${cfg.scope}/${cfg.providerName}`;
 
 // Memanggil AI dengan rantai token di atas. makePayload(cfg, model) membuat isi permintaan.
 export async function callAi(tier, makePayload, signal, label) {
@@ -127,7 +129,10 @@ export async function callAi(tier, makePayload, signal, label) {
   for (let c = 0; c < chain.length; c++) {
     const cfg = chain[c];
     const isLast = c === chain.length - 1;
-    if (!isLast && isCooling(cfg)) continue;
+    if (!isLast && isCooling(cfg)) {
+      console.warn(`[AI] LEWATI ${label} | tier=${tier} | token=${tag(cfg)} | masih cooldown (habis/limit)`);
+      continue;
+    }
     let upstream;
     let data = {};
     for (let i = 0; i < cfg.models.length; i++) {
@@ -144,11 +149,21 @@ export async function callAi(tier, makePayload, signal, label) {
       if (keyProblem || i === cfg.models.length - 1) break;
     }
     last = { upstream, data, cfg, fellBack: c > 0 };
-    if (upstream.ok) return last;
-    if (![401, 402, 403, 429].includes(upstream.status)) return last;
+    if (upstream.ok) {
+      const note = c > 0 ? ' | PAKAI TOKEN CADANGAN (token sebelumnya habis/limit)' : '';
+      console.info(`[AI] OK ${label} | tier=${tier} | token=${tag(cfg)}${note}`);
+      return last;
+    }
+    if (![401, 402, 403, 429].includes(upstream.status)) {
+      console.error(`[AI] ERROR ${label} | tier=${tier} | token=${tag(cfg)} | status=${upstream.status} (bukan limit, tidak pindah token)`);
+      return last;
+    }
     const wait = cooldownMs();
     if (wait > 0) coolingUntil.set(cfg.apiKey, Date.now() + wait);
-    if (!isLast) console.warn(`${label}: token ${cfg.scope} (${cfg.providerName}) limit/ditolak (${upstream.status}), pindah ke token berikutnya`);
+    const why = upstream.status === 401 || upstream.status === 403 ? 'DITOLAK (token salah/dicabut)' : 'HABIS/LIMIT';
+    const next = chain[c + 1];
+    console.warn(`[AI] ${why} ${label} | tier=${tier} | token=${tag(cfg)} | status=${upstream.status} | ${next ? `pindah ke ${tag(next)}` : 'tidak ada token lagi'}`);
   }
+  if (chain.length) console.error(`[AI] SEMUA TOKEN HABIS ${label} | tier=${tier} | dicoba=${chain.map(tag).join(', ')}`);
   return last;
 }

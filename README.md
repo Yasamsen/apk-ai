@@ -156,6 +156,17 @@ Semua token boleh diisi sekaligus (Gemini dan GPT, di tiap kelompok). Redeploy s
 - **User biasa:** token user biasa, lalu cadangan bersama. Tidak pernah memakai token VIP.
 
 Token yang baru kena limit dilewati selama `AI_COOLDOWN_SEC` supaya permintaan berikutnya tidak menunggu. Error lain (mis. 500) tidak memicu pindah token.
+
+**Penanda di log:** buka Vercel → project → **Logs**, lalu cari `[AI]`. Isi token tidak pernah ditulis ke log. Nama token yang tampil: `VIP`, `USER`, atau `CADANGAN`, diikuti `Gemini` atau `OpenAI`.
+
+| Penanda | Artinya |
+|---|---|
+| `[AI] OK ... token=VIP/Gemini` | Permintaan berhasil memakai token itu |
+| `... PAKAI TOKEN CADANGAN` | Berhasil, tapi lewat token cadangan karena token sebelumnya habis/limit |
+| `[AI] HABIS/LIMIT ... pindah ke CADANGAN/Gemini` | Token kena limit/kuota (429/402), lanjut ke token berikutnya |
+| `[AI] DITOLAK ...` | Token salah atau dicabut (401/403), lanjut ke token berikutnya |
+| `[AI] LEWATI ...` | Token dilewati karena masih masa cooldown |
+| `[AI] SEMUA TOKEN HABIS` | Tidak ada token yang bisa dipakai, pengguna mendapat error |
 - **Wajib build APK baru** setelah update ini (aplikasi perlu mengirim key ke server). APK lama akan ditolak server dengan pesan "Key tidak valid".
 
 ## Animasi pembuka (splash) YasamDev
