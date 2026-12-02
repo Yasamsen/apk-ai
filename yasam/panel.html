@@ -135,6 +135,7 @@
   <button class="chip" id="btnNext">Soal berikutnya →</button>
   <button class="chip pri" id="btnRun">Jalankan otomatis ▶</button>
   <button class="chip" id="btnOcr">Salin teks layar</button>
+  <button class="chip" id="btnImg">Jawab dari gambar</button>
 </div>
 
 <div class="msgs" id="msgs" aria-live="polite"></div>
@@ -175,9 +176,12 @@
   // 'Scan soal' biasa tidak memakainya: sekali pindai, jawaban diketuk manual.
   var batchMode = false, batchSeen = Object.create(null), batchTotal = 0;
   // Mode otomatis: scan -> pilih jawaban (__w2aPick) -> soal berikutnya (__w2aNext) -> ulangi.
-  // Berhenti sendiri bila AI kurang yakin, soal isian, tidak ada soal baru, atau batas RUN_MAX tercapai.
+  // Berhenti sendiri bila soal isian (tidak ada opsi untuk diketuk), tidak ada soal baru, atau batas RUN_MAX tercapai.
+  // AI selalu memberi jawaban terbaiknya, jadi tidak ada lagi penghentian karena "kurang yakin".
   // Tidak pernah menekan tombol Kirim/Selesai: kirim akhir tetap dilakukan pengguna.
-  var RUN_MAX = 100, RUN_MIN_CONF = 0.6, WAIT_PICK = 500;
+  var RUN_MAX = 100, WAIT_PICK = 500;
+  // Soal berupa gambar: layar dipotret (captureScreen milik aplikasi) lalu dikirim ke /api/solve.
+  var imgJob = null, imgGuard = null;
   var BEFORE_NEXT_MIN = 600, BEFORE_NEXT_JITTER = 300, READY_MAX = 6000; // ms: jeda sebelum lanjut, maks tunggu tombol aktif
   var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
   var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
@@ -253,7 +257,7 @@
     TIER = t; VIP = t === 'vip';
     var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
     var show = VIP ? '' : 'none';
-    ['btnAuto', 'btnRun', 'btnOcr'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    ['btnAuto', 'btnRun', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
     // Kolom tanya tersedia untuk VIP dan user biasa (user biasa dengan antrean).
     var row = document.querySelector('.inputrow'); if (row) row.style.display = '';
     if (!VIP) auto = false;
@@ -319,7 +323,10 @@
     var quiz = !!(o && o.quiz);
     // Pakai hanya teks yang terlihat (carousel: soal lain disembunyikan, teks halaman penuh tidak berubah).
     if (o && o.vq && o.vis) { text = o.vis; quiz = true; }
-    if (text.length < 20 || (!manual && !quiz)) {
+    // Halaman soal yang isinya gambar: tidak ada teks soal tetapi ada gambar besar di layar (ditandai [GAMBAR: ...]).
+    // Hanya VIP, dan hanya saat Scan soal diketuk atau mode otomatis (tidak memotret layar diam-diam saat auto scan).
+    var imgPage = VIP && /\[GAMBAR:/.test(text) && !quiz && (manual || runMode);
+    if (!imgPage && (text.length < 20 || (!manual && !quiz))) {
       scanBusy = false;
       if (manual) add('Tidak ada soal yang terdeteksi di halaman ini.', 'a');
       return;
@@ -351,8 +358,14 @@
     lastHash = h; lastAt = Date.now();
     if (batchMode) batchSeen[h] = true;
     var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
+    if (imgPage) { startImageJob(text, pending, manual || batchMode); return; }
     post('solve', { text: text }).then(function (r) {
       if (pending) pending.remove();
+      // Teks tidak menghasilkan soal padahal ada gambar di layar: baca soalnya dari gambar.
+      if ((!r.items || !r.items.length) && VIP && manual && /\[GAMBAR:/.test(text)) {
+        startImageJob(text, add('Soal ada pada gambar, membaca dari layar…', 'a pending'), true);
+        return;
+      }
       scanBusy = false;
       showResults(r.items, manual || batchMode, r.src);
     }, function (e) {
@@ -362,11 +375,41 @@
     });
   }
 
-  function showResults(items, manual, src) {
+  /* ---------- Soal berupa gambar ---------- */
+  // Potret layar lewat aplikasi (captureScreen); gambarnya datang lewat onImage dan dikirim ke /api/solve.
+  function startImageJob(text, pending, show) {
+    imgJob = { text: text, pending: pending, show: show };
+    clearTimeout(imgGuard);
+    imgGuard = setTimeout(function () {
+      if (!imgJob) return;
+      var j = imgJob; imgJob = null; scanBusy = false;
+      if (j.pending) j.pending.remove();
+      if (j.show) add('Layar tidak berhasil dipotret. Coba lagi.', 'a');
+    }, 20000);
+    scanBusy = true;
+    H.captureScreen();
+  }
+
+  function solveImage(job, b64, mime) {
+    if (job.pending) job.pending.textContent = 'Membaca soal dari gambar layar…';
+    else if (job.show) job.pending = add('Membaca soal dari gambar layar…', 'a pending');
+    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000) }).then(function (r) {
+      if (job.pending) job.pending.remove();
+      scanBusy = false;
+      showResults(r.items, job.show, r.src, true);
+    }, function (e) {
+      if (job.pending) job.pending.remove();
+      scanBusy = false;
+      if (job.show) add(e.message, 'a');
+    });
+  }
+
+  function showResults(items, manual, src, fromImg) {
     if (!items || !items.length) {
-      if (manual) add('Tidak ada soal yang dikenali di halaman ini.', 'a');
+      if (manual) add(fromImg ? 'Tidak ada soal yang terbaca pada gambar layar.' : 'Tidak ada soal yang dikenali di halaman ini.', 'a');
       return;
     }
+    if (fromImg) items.forEach(function (it) { if (it) it._img = true; });
     if (!batchMode) {
       scanCards.forEach(function (c) { c.remove(); });
       scanCards = [];
@@ -385,7 +428,7 @@
 
   function addCard(it, number, src) {
     var q = cleanMd(it.q), type = it.type || 'mcq', answer = cleanMd(it.answer), note = cleanMd(it.note);
-    var conf = Number(it.confidence) || 0;
+    var pickQ = (it._img ? '[GAMBAR] ' : '') + q; // penanda: opsi ada di gambar, dicocokkan lewat huruf
     var opts = Array.isArray(it.options) ? it.options : [];
     if (!opts.length && type === 'tf') opts = [{ key: 'Benar', text: 'Benar' }, { key: 'Salah', text: 'Salah' }];
 
@@ -407,7 +450,7 @@
         b.className = 'opt' + (suggested ? ' sug' : '');
         var label = (!key || key.toLowerCase() === text.toLowerCase()) ? text : key + '. ' + text;
         b.textContent = (suggested ? '✓ ' : '') + label;
-        b.addEventListener('click', function () { H.pick(q, text, key); });
+        b.addEventListener('click', function () { H.pick(pickQ, text, key); });
         card.appendChild(b);
       });
     } else if (answer) {
@@ -419,7 +462,6 @@
     }
 
     var extra = note;
-    if (conf > 0 && conf < 0.6) extra = '(Yasam AI kurang yakin) ' + extra;
     if (extra.trim()) {
       var nv = document.createElement('div');
       nv.className = 'note';
@@ -443,7 +485,7 @@
       var o = opts[i]; if (!o) continue;
       var key = String(o.key || ''), text = cleanMd(o.text), k = key.toLowerCase();
       if (answer === k || answer === text.toLowerCase() || (k && answer.indexOf(k + '.') === 0)) {
-        return { q: cleanMd(it.q), text: text, key: key };
+        return { q: (it._img ? '[GAMBAR] ' : '') + cleanMd(it.q), text: text, key: key };
       }
     }
     return null;
@@ -475,10 +517,9 @@
     var picks = [];
     for (var i = 0; i < items.length; i++) {
       var it = items[i]; if (!it) continue;
-      var conf = Number(it.confidence) || 0;
       var sg = suggestedOf(it);
-      if (!sg || conf < RUN_MIN_CONF) {
-        stopRun('Berhenti: soal ini perlu dijawab manual (isian/AI kurang yakin).');
+      if (!sg) {
+        stopRun('Berhenti: soal ini perlu dijawab manual (soal isian, tidak ada opsi untuk dipilih).');
         return;
       }
       picks.push(sg);
@@ -558,8 +599,14 @@
       if (batchMode) scan(false);
       else if (auto) scan(false);
     },
-    onImage: function (b64, mime, label) { ocr(b64, mime, label); },
-    onImageError: function (msg) { add(msg || 'Gambar tidak bisa dibaca.', 'a'); },
+    onImage: function (b64, mime, label) {
+      if (imgJob) { var j = imgJob; imgJob = null; clearTimeout(imgGuard); solveImage(j, b64, mime); return; }
+      ocr(b64, mime, label);
+    },
+    onImageError: function (msg) {
+      if (imgJob) { var j = imgJob; imgJob = null; clearTimeout(imgGuard); scanBusy = false; if (j.pending) j.pending.remove(); }
+      add(msg || 'Gambar tidak bisa dibaca.', 'a');
+    },
     onOpen: function () { applyTier(); isOpen = true; H.badge(''); scrollDown(); },
     onClose: function () { isOpen = false; }
   };
@@ -589,6 +636,12 @@
   });
   $('btnNext').addEventListener('click', function () { lastAt = 0; lastHash = 0; H.next(); });
   $('btnOcr').addEventListener('click', function () { H.captureScreen(); });
+  // Paksa baca soal dari gambar layar (mis. soal bergambar yang opsinya berupa teks, atau kartu jawaban terasa kurang pas).
+  $('btnImg').addEventListener('click', function () {
+    if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
+    if (imgJob) { H.toast('Sedang membaca gambar…'); return; }
+    startImageJob('', add('Memotret layar…', 'a pending'), true);
+  });
   $('btnClear').addEventListener('click', resetChat);
   $('btnClose').addEventListener('click', function () { H.close(); });
   $('btnHide').addEventListener('click', function () { H.hide(); });

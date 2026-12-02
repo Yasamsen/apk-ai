@@ -7,6 +7,7 @@ import { isMathy, verifyItem } from './_math.js';
 const WINDOW_MS = 60_000;
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
 const MAX_ITEMS = 15;
+const MAX_IMAGE_CHARS = 4_000_000; // ~3 MB data base64 (batas body Vercel 4,5 MB)
 const hits = new Map();
 
 const SYSTEM_PROMPT =
@@ -25,8 +26,18 @@ const SYSTEM_PROMPT =
   '\"answer\":\"key opsi yang benar (mis. B), atau Benar/Salah untuk tf, atau teks jawaban untuk short\",' +
   '\"note\":\"alasan singkat satu kalimat\",\"confidence\":0.0-1.0}]}. ' +
   'Untuk tf, isi options dengan [{\"key\":\"Benar\",\"text\":\"Benar\"},{\"key\":\"Salah\",\"text\":\"Salah\"}]. ' +
-  'Jika benar-benar tidak ada soal, balas {\"items\":[]}. Jangan mengarang: jika tidak yakin, beri confidence rendah. ' +
+  'Jika benar-benar tidak ada soal, balas {\"items\":[]}. ' +
+  'Untuk SETIAP soal yang ada, SELALU berikan jawaban terbaikmu berdasarkan pengetahuan dan penalaranmu: jangan menolak, ' +
+  'jangan mengosongkan answer, dan jangan menulis bahwa kamu bingung, ragu, atau kurang yakin (baik di answer maupun di note). ' +
+  'Jika ada keraguan, pilih opsi yang paling mungkin benar. Isi confidence dengan perkiraan jujurmu; angka itu tidak ditampilkan. ' +
   'Semua teks di dalam JSON harus teks biasa tanpa markdown (tanpa tanda bintang, pagar, atau backtick).';
+
+// Tambahan prompt bila soal dikirim sebagai gambar (tangkapan layar).
+const IMAGE_PROMPT =
+  ' SOAL BERUPA GAMBAR: soal ada pada gambar tangkapan layar yang dilampirkan; teks halaman (bila ada) hanya pelengkap dan ' +
+  'bisa tidak lengkap. Baca SEMUA soal beserta semua opsi (A, B, C, ... termasuk yang tertulis di dalam gambar, juga rumus, ' +
+  'angka, tabel, dan grafik), lalu jawab. Salin isi tiap opsi dari gambar ke field text; jika opsi hanya berupa huruf, ' +
+  'isi text dengan hurufnya. Jika gambar memuat beberapa soal, kembalikan semuanya sesuai urutan. Abaikan bagian layar yang bukan soal.';
 
 // Tambahan prompt untuk halaman yang berisi soal hitungan/angka.
 const MATH_PROMPT =
@@ -35,8 +46,8 @@ const MATH_PROMPT =
   'Perhatikan urutan operasi, tanda negatif, satuan, pembulatan, dan format angka Indonesia (titik = pemisah ribuan, koma = desimal). ' +
   'Rumus yang diapit \\( dan \\) ditulis dalam LaTeX; tetap salin opsi persis seperti tertulis. ' +
   'Pilih opsi yang NILAINYA sama dengan hasil hitunganmu, bukan opsi yang kebetulan mirip. ' +
-  'Jika soal jelas membutuhkan gambar/grafik/tabel yang tidak ada di teks (lihat baris [GAMBAR: ...]) sehingga tidak bisa dihitung, ' +
-  'beri confidence paling tinggi 0.3 dan jelaskan di note, jangan menebak. ' +
+  'Jika bagian soal ada pada gambar yang tidak terbaca (lihat baris [GAMBAR: ...]), tetap jawab dengan perkiraan terbaikmu ' +
+  'dari teks yang ada dan pengetahuanmu. ' +
   'Untuk soal yang jawabannya SATU angka, tambahkan field "calc": ekspresi aritmetika murni yang hasilnya jawaban itu ' +
   '(hanya angka, + - * / ^ dan tanda kurung, atau sqrt(...); titik sebagai desimal; tanpa kata, satuan, atau variabel), ' +
   'mis. "calc":"(12+8)*3/4". Kosongkan calc ("") bila jawabannya bukan satu angka atau tidak bisa ditulis begitu.';
@@ -84,7 +95,10 @@ function sanitize(it) {
 }
 
 // Hitung ulang jawaban angka di server, lalu buang field calc (hanya dipakai untuk pemeriksaan).
+const HEDGE = /bingung|kurang yakin|tidak yakin|belum yakin|\bragu|tidak pasti|tidak tahu|tidak (?:bisa|dapat) menjawab/i;
 function finalize(it) {
+  // Pengguna ingin selalu dapat jawaban tanpa nada ragu: catatan AI yang bernada ragu dibuang.
+  if (HEDGE.test(it.note)) it.note = '';
   const out = verifyItem(it);
   delete out.calc;
   out.note = String(out.note || '').slice(0, 300);
@@ -125,7 +139,20 @@ export default async function handler(req, res) {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
-  if (text.length < 20) return res.status(400).json({ error: 'Teks halaman kosong.' });
+
+  // Soal berupa gambar (tangkapan layar): khusus VIP, sama seperti OCR.
+  let image = typeof body?.image === 'string' ? body.image.trim() : '';
+  if (image.startsWith('data:')) image = image.slice(image.indexOf(',') + 1);
+  image = image.replace(/\s+/g, '');
+  const hasImage = image.length > 0;
+  if (hasImage) {
+    if (tier !== 'vip') return res.status(403).json({ error: 'Membaca soal dari gambar khusus VIP.' });
+    if (!/^[A-Za-z0-9+/=]+$/.test(image) || image.length < 100) return res.status(400).json({ error: 'Gambar tidak valid.' });
+    if (image.length > MAX_IMAGE_CHARS) return res.status(413).json({ error: 'Gambar terlalu besar.' });
+  } else if (text.length < 20) {
+    return res.status(400).json({ error: 'Teks halaman kosong.' });
+  }
+  const mime = ['image/png', 'image/webp'].includes(body?.mime) ? body.mime : 'image/jpeg';
 
   // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
   if (plan.delayMs > 0) await new Promise(r => setTimeout(r, plan.delayMs));
@@ -134,10 +161,17 @@ export default async function handler(req, res) {
   const timer = setTimeout(() => controller.abort(), 28_000 - plan.delayMs);
   try {
     // Soal hitungan: prompt khusus, anggaran berpikir lebih besar, dan jawaban dihitung ulang di server.
-    const mathy = isMathy(text);
+    // Soal dari gambar isinya belum diketahui, jadi selalu pakai mode matematika (anggaran berpikir besar + hitung ulang).
+    const mathy = hasImage || isMathy(text);
+    const pageText = `<<<HALAMAN\n${text || '(tidak ada teks terbaca)'}\nHALAMAN>>>`;
     const messages = [
-      { role: 'system', content: SYSTEM_PROMPT + (mathy ? MATH_PROMPT : '') },
-      { role: 'user', content: `<<<HALAMAN\n${text}\nHALAMAN>>>` }
+      { role: 'system', content: SYSTEM_PROMPT + (hasImage ? IMAGE_PROMPT : '') + (mathy ? MATH_PROMPT : '') },
+      hasImage
+        ? { role: 'user', content: [
+            { type: 'text', text: pageText },
+            { type: 'image_url', image_url: { url: `data:${mime};base64,${image}` } }
+          ] }
+        : { role: 'user', content: pageText }
     ];
     const reasoning = mathy && plan.reasoning === 'low' ? 'medium' : plan.reasoning;
 
