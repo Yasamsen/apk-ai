@@ -2,6 +2,7 @@
 // API key HANYA ada di Vercel (GEMINI_API_KEY / OPENAI_API_KEY), tidak pernah dimasukkan ke APK.
 
 import { authorize, aiChain, callAi, aiSource } from './_tier.js';
+import { isMathy, verifyItem } from './_math.js';
 
 const WINDOW_MS = 60_000;
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
@@ -26,6 +27,19 @@ const SYSTEM_PROMPT =
   'Untuk tf, isi options dengan [{\"key\":\"Benar\",\"text\":\"Benar\"},{\"key\":\"Salah\",\"text\":\"Salah\"}]. ' +
   'Jika benar-benar tidak ada soal, balas {\"items\":[]}. Jangan mengarang: jika tidak yakin, beri confidence rendah. ' +
   'Semua teks di dalam JSON harus teks biasa tanpa markdown (tanpa tanda bintang, pagar, atau backtick).';
+
+// Tambahan prompt untuk halaman yang berisi soal hitungan/angka.
+const MATH_PROMPT =
+  ' MODE MATEMATIKA: halaman ini berisi soal hitungan/angka. Kerjakan tiap soal dengan teliti, langkah demi langkah, ' +
+  'lalu periksa ulang hasilnya dengan cara kedua (hitung balik atau substitusi) sebelum menjawab. ' +
+  'Perhatikan urutan operasi, tanda negatif, satuan, pembulatan, dan format angka Indonesia (titik = pemisah ribuan, koma = desimal). ' +
+  'Rumus yang diapit \\( dan \\) ditulis dalam LaTeX; tetap salin opsi persis seperti tertulis. ' +
+  'Pilih opsi yang NILAINYA sama dengan hasil hitunganmu, bukan opsi yang kebetulan mirip. ' +
+  'Jika soal jelas membutuhkan gambar/grafik/tabel yang tidak ada di teks (lihat baris [GAMBAR: ...]) sehingga tidak bisa dihitung, ' +
+  'beri confidence paling tinggi 0.3 dan jelaskan di note, jangan menebak. ' +
+  'Untuk soal yang jawabannya SATU angka, tambahkan field "calc": ekspresi aritmetika murni yang hasilnya jawaban itu ' +
+  '(hanya angka, + - * / ^ dan tanda kurung, atau sqrt(...); titik sebagai desimal; tanpa kata, satuan, atau variabel), ' +
+  'mis. "calc":"(12+8)*3/4". Kosongkan calc ("") bila jawabannya bukan satu angka atau tidak bisa ditulis begitu.';
 
 function limited(ip, max) {
   const now = Date.now();
@@ -64,8 +78,17 @@ function sanitize(it) {
     options,
     answer: stripMarkdown(it.answer ?? '').slice(0, 300),
     note: stripMarkdown(it.note ?? '').slice(0, 300),
-    confidence: Math.max(0, Math.min(1, Number(it.confidence) || 0))
+    confidence: Math.max(0, Math.min(1, Number(it.confidence) || 0)),
+    calc: typeof it.calc === 'string' ? it.calc.slice(0, 200) : ''
   };
+}
+
+// Hitung ulang jawaban angka di server, lalu buang field calc (hanya dipakai untuk pemeriksaan).
+function finalize(it) {
+  const out = verifyItem(it);
+  delete out.calc;
+  out.note = String(out.note || '').slice(0, 300);
+  return out;
 }
 
 function parseItems(raw) {
@@ -76,7 +99,7 @@ function parseItems(raw) {
   try {
     const obj = JSON.parse(s.slice(a, b + 1));
     const list = Array.isArray(obj.items) ? obj.items : [];
-    return list.slice(0, MAX_ITEMS).map(sanitize).filter(Boolean);
+    return list.slice(0, MAX_ITEMS).map(sanitize).filter(Boolean).map(finalize);
   } catch {
     return null;
   }
@@ -110,14 +133,17 @@ export default async function handler(req, res) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 28_000 - plan.delayMs);
   try {
+    // Soal hitungan: prompt khusus, anggaran berpikir lebih besar, dan jawaban dihitung ulang di server.
+    const mathy = isMathy(text);
     const messages = [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: SYSTEM_PROMPT + (mathy ? MATH_PROMPT : '') },
       { role: 'user', content: `<<<HALAMAN\n${text}\nHALAMAN>>>` }
     ];
+    const reasoning = mathy && plan.reasoning === 'low' ? 'medium' : plan.reasoning;
 
     const result = await callAi(tier, (cfg, model) => cfg.useGemini
-      ? { model, messages: messages, max_tokens: 4000, reasoning_effort: plan.reasoning }
-      : { model, messages: messages, max_completion_tokens: 2000 }, controller.signal, 'solve');
+      ? { model, messages: messages, max_tokens: mathy ? 7000 : 4000, reasoning_effort: reasoning }
+      : { model, messages: messages, max_completion_tokens: mathy ? 3500 : 2000 }, controller.signal, 'solve');
     const { upstream, data } = result;
     if (!upstream.ok) {
       const msg = [402, 429].includes(upstream.status)
