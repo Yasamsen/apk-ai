@@ -197,3 +197,15 @@ Catatan:
 - Matikan Deployment Protection untuk `/yasam/*` dan `/api/ocr` (sama seperti `/api/chat`), kalau tidak panel tidak bisa dimuat.
 - Skrip scan/unlock diunduh dari server saat aplikasi dibuka. Jika gagal, skrip bawaan APK dipakai.
 - Karena kode panel dimuat dari server, jaga akun GitHub/Vercel dengan 2FA: siapa pun yang bisa mengubah file di `yasam/` bisa mengubah perilaku aplikasi.
+
+## Soal matematika / angka
+Perbaikan supaya soal hitungan terbaca dan dijawab lebih tepat (semuanya di server, **tanpa build APK baru**, cukup deploy Vercel):
+
+- **Rumus terbaca benar.** Rumus KaTeX / MathJax / MathML diubah ke bentuk LaTeX `\( ... \)` sebelum dikirim ke AI, dan pangkat/indeks `<sup>`/`<sub>` ditulis `^` / `_`. Sebelumnya rumus terbaca rusak (mis. `x²` jadi `x2x2`, pecahan `1/2` jadi `12`).
+- **Soal isian hitungan dikenali** (mis. `25 × 4 = ...` dengan kolom isian), selain soal pilihan ganda.
+- **Gambar dicatat.** Jika soal bergantung pada gambar/grafik yang tidak bisa dibaca sebagai teks, AI diberi tahu (`[GAMBAR: ...]`) dan diminta memberi kepercayaan rendah, bukan menebak.
+- **Hitung ulang di server.** Untuk jawaban satu angka, AI juga menuliskan ekspresi hitungannya; server menghitung ulang (`api/_math.js`, pemeriksa aritmetika tanpa `eval`) lalu mencocokkan dengan opsi. Cocok → ditandai ✓; cocok dengan opsi lain → jawaban dikoreksi otomatis; tidak cocok dengan opsi mana pun → kepercayaan diturunkan (⚠) supaya diperiksa ulang. Mode "Jalankan otomatis" berhenti bila kepercayaan < 0,6.
+- **Anggaran berpikir lebih besar** untuk halaman bermuatan hitungan (user biasa naik dari `low` ke `medium`).
+- Memilih opsi berrumus di halaman memakai teks LaTeX yang sama, dengan cadangan lewat urutan huruf A, B, C, ...
+
+Batas: soal yang seluruhnya berupa gambar (tanpa teks) tetap tidak terbaca oleh Scan soal; untuk itu pakai Salin teks layar/foto (OCR server). Hitung ulang hanya berlaku bila jawabannya satu angka.
