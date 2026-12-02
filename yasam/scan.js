@@ -131,7 +131,7 @@
   // Gambar besar yang tampil tidak bisa dibaca sebagai teks; beri tahu AI supaya tidak menebak.
   function imgNote() {
     try {
-      var imgs = document.images, n = 0, alts = [], vw = window.innerWidth || 0;
+      var imgs = document.images, n = 0, alts = [], refs = [], vw = window.innerWidth || 0;
       for (var i = 0; i < imgs.length && i < 200; i++) {
         var im = imgs[i], r = im.getBoundingClientRect();
         if (r.width < 90 || r.height < 40) continue;
@@ -141,8 +141,14 @@
         n++;
         var a = (im.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
         if (a && alts.length < 3) alts.push(a.slice(0, 80));
+        // Tanda pengenal gambar: berubah saat soal bergambar berganti, sehingga mode otomatis tahu halamannya sudah baru.
+        if (refs.length < 3) {
+          var src = String(im.currentSrc || im.src || ''), h = 5381;
+          for (var j = 0; j < src.length && j < 3000; j++) h = ((h << 5) + h + src.charCodeAt(j)) | 0;
+          refs.push((h >>> 0).toString(36));
+        }
       }
-      return n ? '[GAMBAR: ' + n + ' gambar tampil di halaman, isinya tidak terbaca' + (alts.length ? '; alt: ' + alts.join(' | ') : '') + ']' : '';
+      return n ? '[GAMBAR: ' + n + ' gambar tampil di halaman, isinya tidak terbaca' + (alts.length ? '; alt: ' + alts.join(' | ') : '') + '; ref: ' + refs.join(',') + ']' : '';
     } catch (e) { return ''; }
   }
   // ===== Akhir rumus matematika =====
@@ -360,9 +366,46 @@
     setTimeout(function () { el.style.outline = old; }, 1600);
   }
 
+  function inView(el) {
+    try {
+      var r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+      var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return false;
+      var cs = window.getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) !== 0;
+    } catch (e) { return false; }
+  }
+
+  // Opsi yang isinya ada di gambar (soal berupa gambar): cari penanda hurufnya (A, B, C...) yang tampil di layar,
+  // atau, bila tidak ada, tombol pilihan ke-n yang tampil. Tidak mengklik apa pun bila tidak yakin letaknya.
+  function pickByLetter(key) {
+    var k = String(key || '');
+    if (!/^[A-Ha-h]$/.test(k)) return false;
+    var low = k.toLowerCase();
+    var re = new RegExp('^\\(?' + low + '[\\.\\):]?$');
+    var cands = document.querySelectorAll('label,li,button,a,div,span,p,td,[role=radio],[role=option],[role=button]');
+    for (var i = 0; i < cands.length && i < 8000; i++) {
+      var c = cands[i];
+      var t = (c.textContent || '').trim();
+      if (!t || t.length > 6 || !re.test(norm(t)) || !inView(c)) continue;
+      activate(c);
+      return true;
+    }
+    var ctl = [].filter.call(document.querySelectorAll('input[type=radio],input[type=checkbox],[role=radio]'), inView);
+    var idx = 'abcdefgh'.indexOf(low);
+    if (ctl.length >= 2 && ctl.length <= 8 && idx < ctl.length) { activate(ctl[idx]); return true; }
+    return false;
+  }
+
   // Dipanggil saat pengguna mengetuk sebuah opsi di panel AI.
   window.__w2aPick = function (q, optText, key) {
     try {
+      // Soal dari gambar ditandai "[GAMBAR] " oleh panel: opsinya ada di gambar, jadi cocokkan lewat huruf dulu.
+      if (/^\[GAMBAR\]\s*/.test(String(q || ''))) {
+        q = String(q).replace(/^\[GAMBAR\]\s*/, '');
+        if (pickByLetter(key)) return 'ok';
+      }
       var want = stripKey(optText);
       if (!want) return 'notfound';
       // Bagian rumus pada soal tidak ada sebagai teks biasa di halaman, jadi dibuang dari kunci pencarian.

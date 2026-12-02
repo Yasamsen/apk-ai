@@ -109,7 +109,7 @@ Jika asisten AI aktif, panel AI punya tombol **Scan soal** dan sakelar **Auto sc
 - Gunakan untuk latihan dan belajar. Jangan dipakai pada ujian yang melarang bantuan alat.
 
 ## Tombol "Soal berikutnya"
-Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Untuk menjalankan semuanya berurutan, ketuk **Jalankan otomatis ▶**: panel memindai soal, memilih jawaban saran AI lewat `__w2aPick`, menekan tombol lanjut lewat `__w2aNext`, lalu mengulang. Otomatis berhenti jika AI kurang yakin (< 0.6), soal isian, tidak ada soal baru dalam ±10 detik, atau mencapai 100 soal; ketuk **Stop ■** kapan saja. Tombol Kirim/Selesai tidak pernah ditekan otomatis. Hanya `yasam/panel.html` yang berubah, jadi cukup deploy ulang Vercel tanpa build APK baru.
+Panel AI punya tombol **Soal berikutnya →**. Satu ketukan menekan satu tombol lanjut di halaman (teks seperti Next/Selanjutnya/Berikutnya/Lanjut), lalu soal baru discan lagi jika Auto scan aktif. Untuk menjalankan semuanya berurutan, ketuk **Jalankan otomatis ▶**: panel memindai soal, memilih jawaban saran AI lewat `__w2aPick`, menekan tombol lanjut lewat `__w2aNext`, lalu mengulang. Otomatis berhenti jika soal isian (tanpa opsi), tidak ada soal baru dalam ±10 detik, atau mencapai 100 soal; ketuk **Stop ■** kapan saja. Tombol Kirim/Selesai tidak pernah ditekan otomatis. Hanya `yasam/panel.html` yang berubah, jadi cukup deploy ulang Vercel tanpa build APK baru.
 
 ## Key akses sebelum masuk aplikasi
 APK bisa meminta key sebelum WebView dibuka. Key diatur di Vercel, bukan di APK.
@@ -203,9 +203,18 @@ Perbaikan supaya soal hitungan terbaca dan dijawab lebih tepat (semuanya di serv
 
 - **Rumus terbaca benar.** Rumus KaTeX / MathJax / MathML diubah ke bentuk LaTeX `\( ... \)` sebelum dikirim ke AI, dan pangkat/indeks `<sup>`/`<sub>` ditulis `^` / `_`. Sebelumnya rumus terbaca rusak (mis. `x²` jadi `x2x2`, pecahan `1/2` jadi `12`).
 - **Soal isian hitungan dikenali** (mis. `25 × 4 = ...` dengan kolom isian), selain soal pilihan ganda.
-- **Gambar dicatat.** Jika soal bergantung pada gambar/grafik yang tidak bisa dibaca sebagai teks, AI diberi tahu (`[GAMBAR: ...]`) dan diminta memberi kepercayaan rendah, bukan menebak.
-- **Hitung ulang di server.** Untuk jawaban satu angka, AI juga menuliskan ekspresi hitungannya; server menghitung ulang (`api/_math.js`, pemeriksa aritmetika tanpa `eval`) lalu mencocokkan dengan opsi. Cocok → ditandai ✓; cocok dengan opsi lain → jawaban dikoreksi otomatis; tidak cocok dengan opsi mana pun → kepercayaan diturunkan (⚠) supaya diperiksa ulang. Mode "Jalankan otomatis" berhenti bila kepercayaan < 0,6.
+- **Gambar dicatat.** Jika soal bergantung pada gambar/grafik yang tidak bisa dibaca sebagai teks, AI diberi tahu (`[GAMBAR: ...]`) dan tetap menjawab dengan perkiraan terbaiknya; untuk VIP gambarnya ikut dibaca (lihat bagian di bawah).
+- **Hitung ulang di server.** Untuk jawaban satu angka, AI juga menuliskan ekspresi hitungannya; server menghitung ulang (`api/_math.js`, pemeriksa aritmetika tanpa `eval`) lalu mencocokkan dengan opsi. Cocok → ditandai ✓; cocok dengan opsi lain → jawaban dikoreksi otomatis; tidak cocok dengan opsi mana pun → jawaban AI dibiarkan apa adanya (tanpa peringatan).
 - **Anggaran berpikir lebih besar** untuk halaman bermuatan hitungan (user biasa naik dari `low` ke `medium`).
 - Memilih opsi berrumus di halaman memakai teks LaTeX yang sama, dengan cadangan lewat urutan huruf A, B, C, ...
 
-Batas: soal yang seluruhnya berupa gambar (tanpa teks) tetap tidak terbaca oleh Scan soal; untuk itu pakai Salin teks layar/foto (OCR server). Hitung ulang hanya berlaku bila jawabannya satu angka.
+## AI selalu menjawab
+AI tidak lagi menulis bahwa ia bingung / kurang yakin / tidak bisa menjawab: untuk setiap soal ia memilih jawaban paling mungkin. Catatan bernada ragu dibuang di server, label "kurang yakin" dihapus dari panel, dan **Jalankan otomatis** tidak lagi berhenti karena kepercayaan rendah (hanya berhenti untuk soal isian tanpa opsi, tidak ada soal baru, atau 100 soal). Tanda ✓ tetap hanya muncul bila jawaban terbukti lewat hitung ulang, jadi jawaban tanpa ✓ adalah perkiraan.
+
+## Soal yang seluruhnya berupa gambar (khusus VIP)
+Bila soal dan opsi A, B, C berada di dalam gambar, panel memotret layar (`captureScreen`) dan mengirimnya ke `/api/solve` (field `image`) agar AI membaca soal + opsi dari gambar lalu menjawab.
+- Otomatis saat **Scan soal** manual atau **Jalankan otomatis** menemukan halaman bergambar tanpa teks soal, atau tekan tombol **Jawab dari gambar**.
+- Mengetuk jawaban memilih opsi di halaman lewat huruf (A/B/C) atau urutan tombol pilihan; jika tidak ada yang bisa diklik, jawaban tetap tampil di kartu.
+- User biasa tidak mendapat fitur ini (server membalas 403). Hanya server dan panel yang berubah, **tanpa build APK baru**.
+
+Batas: hasil bergantung pada kejelasan gambar di layar dan struktur halaman; hitung ulang hanya berlaku bila jawabannya satu angka.

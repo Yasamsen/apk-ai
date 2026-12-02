@@ -2,9 +2,9 @@
 //
 // AI menjawab soal angka dan juga menuliskan ekspresi hitungannya (field "calc"). Server menghitung ulang
 // ekspresi itu sendiri (pemeriksa aritmetika kecil, TANPA eval) lalu mencocokkan hasilnya dengan opsi:
-//   - cocok dengan opsi yang dipilih AI  -> kepercayaan naik
+//   - cocok dengan opsi yang dipilih AI  -> ditandai ✓
 //   - cocok dengan opsi LAIN (tepat satu) -> jawaban dikoreksi ke opsi itu
-//   - tidak cocok dengan opsi mana pun    -> kepercayaan diturunkan supaya pengguna memeriksa ulang
+//   - tidak cocok dengan opsi mana pun    -> jawaban AI dibiarkan (selalu ada jawaban, tanpa peringatan)
 
 const MAX_LEN = 200;
 
@@ -197,31 +197,24 @@ export function verifyItem(item) {
     const chosen = item.options.find(o => o.key.toLowerCase() === ans) ||
                    item.options.find(o => o.text.trim().toLowerCase() === ans);
     const hits = item.options.filter(o => matches(v, o.text));
+    // Hasil hitung ulang hanya dipakai untuk memperbaiki atau meneguhkan jawaban. Bila tidak cocok dengan
+    // opsi mana pun, jawaban AI dibiarkan apa adanya (tanpa peringatan): pengguna selalu mendapat jawaban.
     if (hits.length === 1) {
       if (chosen === hits[0]) {
         item.confidence = Math.max(conf, 0.9);
-        addNote(item, '✓ Cocok dengan hitung ulang (' + fmt(v) + ').');
+        addNote(item, '✓ Hasil hitung: ' + fmt(v) + '.');
       } else {
         item.answer = hits[0].key;
-        item.confidence = Math.max(Math.min(conf, 0.8), 0.7);
-        item.note = ''; // catatan lama AI membenarkan jawaban yang salah
-        addNote(item, 'Dikoreksi: hitung ulang = ' + fmt(v) + ', cocok dengan opsi ' + hits[0].key + '.');
+        item.confidence = Math.max(conf, 0.8);
+        item.note = 'Hasil hitung: ' + fmt(v) + '.'; // catatan lama AI membenarkan jawaban yang salah
       }
-    } else if (hits.length === 0) {
-      item.confidence = Math.min(conf, 0.4);
-      addNote(item, '⚠ Hasil hitung ulang (' + fmt(v) + ') tidak cocok dengan opsi mana pun, periksa lagi.');
     }
     return item;
   }
 
-  if (item.type === 'short' && optionValues(item.answer).length) {
-    if (matches(v, item.answer)) {
-      item.confidence = Math.max(conf, 0.85);
-      addNote(item, '✓ Cocok dengan hitung ulang.');
-    } else {
-      item.confidence = Math.min(conf, 0.4);
-      addNote(item, '⚠ Hitung ulang menghasilkan ' + fmt(v) + ', berbeda dari jawaban. Periksa lagi.');
-    }
+  if (item.type === 'short' && optionValues(item.answer).length && matches(v, item.answer)) {
+    item.confidence = Math.max(conf, 0.85);
+    addNote(item, '✓ Hasil hitung: ' + fmt(v) + '.');
   }
   return item;
 }
