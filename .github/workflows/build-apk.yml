@@ -222,6 +222,8 @@ jobs:
               private boolean webStarted = false;
               private Bundle pendingState;
               private View aiFab;
+              private static final float FAB_ALPHA = 0.5f;        // tombol Yasam AI selalu agak transparan (0 = hilang, 1 = pekat)
+              private static final float FAB_HIDDEN_ALPHA = 0.2f; // saat disembunyikan jadi titik di tepi layar
               private LinearLayout aiPanel;
               private LinearLayout aiMessages;
               private ScrollView aiScroll;
@@ -948,7 +950,7 @@ jobs:
                   fabAnim.start();
                   final android.content.SharedPreferences fabPrefs = getSharedPreferences("web2apk", MODE_PRIVATE);
                   aiHidden = false; // selalu tampil saat aplikasi dibuka, supaya tidak lupa tempatnya
-                  fab.setAlpha(1f);
+                  fab.setAlpha(FAB_ALPHA);
                   root.post(() -> {
                       float sx = fabPrefs.getFloat("fab_x", -1f), sy = fabPrefs.getFloat("fab_y", -1f);
                       if (sx >= 0 && sy >= 0) {
@@ -1172,10 +1174,10 @@ jobs:
                       if (hidden) {
                           if (fabAnim != null) fabAnim.cancel();
                           float tx = left ? -f.getWidth() * 0.32f : pw - f.getWidth() * 0.68f;
-                          f.animate().alpha(0.35f).scaleX(0.55f).scaleY(0.55f).x(tx).setDuration(220).start();
+                          f.animate().alpha(FAB_HIDDEN_ALPHA).scaleX(0.55f).scaleY(0.55f).x(tx).setDuration(220).start();
                       } else {
                           float tx = left ? dp(8) : pw - f.getWidth() - dp(8);
-                          f.animate().alpha(1f).scaleX(1f).scaleY(1f).x(tx).setDuration(220).withEndAction(() -> {
+                          f.animate().alpha(FAB_ALPHA).scaleX(1f).scaleY(1f).x(tx).setDuration(220).withEndAction(() -> {
                               if (fabAnim != null && !fabAnim.isStarted()) { fabAnim.setStartDelay(0); fabAnim.start(); }
                           }).start();
                       }
