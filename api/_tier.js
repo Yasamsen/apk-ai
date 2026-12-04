@@ -1,4 +1,4 @@
-// Tingkatan akses: VIP (penuh + cepat) dan user biasa (scan manual + tanya AI, keduanya diperlambat; tanpa OCR/auto).
+// Tingkatan akses: VIP (penuh + cepat) dan user biasa (scan soal, Jalankan otomatis, tanya AI: semuanya diperlambat ±3 detik; tanpa OCR/auto scan/soal bergambar).
 // Key HANYA ada di Vercel, tidak ada di kode/APK:
 //   APP_VIP_KEY    = key VIP, mis. yasamdev   (boleh beberapa, pisahkan koma)
 //   APP_ACCESS_KEY = key user biasa, mis. travzz (boleh beberapa, pisahkan koma)
@@ -10,7 +10,8 @@ const sha = v => createHash('sha256').update(String(v)).digest();
 const list = name => String(process.env[name] || '').split(',').map(s => s.trim()).filter(Boolean);
 
 // Lama tunggu user biasa (detik), bisa diatur dari Vercel tanpa ubah kode:
-//   USER_SCAN_DELAY_SEC (Scan soal, bawaan 5) dan USER_CHAT_DELAY_SEC (tanya AI, bawaan 5). Batas 0-20.
+//   USER_SCAN_DELAY_SEC (Scan soal + Jalankan otomatis, bawaan 3) dan USER_CHAT_DELAY_SEC (tanya AI, bawaan 5). Batas 0-20.
+// Jeda ini dipaksa di server untuk SETIAP soal, jadi Jalankan otomatis user biasa ±3 detik/soal lebih lambat dari VIP.
 const sec = (name, def) => {
   const raw = process.env[name];
   const n = raw === undefined || String(raw).trim() === '' ? def : Number(raw);
@@ -20,7 +21,7 @@ const sec = (name, def) => {
 // Pengaturan tiap tingkatan. Ubah di sini untuk menambah/mencabut fitur.
 export const PLANS = {
   vip:  { solve: true, chat: true,  ocr: true,  delayMs: 0,    chatDelayMs: 0,    perMin: 120, reasoning: process.env.SOLVE_REASONING || 'medium' },
-  user: { solve: true, chat: true,  ocr: false, delayMs: sec('USER_SCAN_DELAY_SEC', 5), chatDelayMs: sec('USER_CHAT_DELAY_SEC', 5), perMin: 6,   reasoning: 'low' }
+  user: { solve: true, chat: true,  ocr: false, delayMs: sec('USER_SCAN_DELAY_SEC', 3), chatDelayMs: sec('USER_CHAT_DELAY_SEC', 5), perMin: 15,   reasoning: 'low' }
 };
 
 export function keysConfigured() {

@@ -61,6 +61,22 @@
   body.typing .avatar{width:26px;height:26px;font-size:13px}
   body.typing .ttl small{display:none}
 
+  /* Bilah status Jalankan otomatis */
+  .runbar{
+    flex:none;display:flex;align-items:center;gap:8px;margin:0 10px 4px;padding:7px 11px;border-radius:12px;
+    background:var(--deep);border:1px solid var(--line2);font-size:12.5px;
+  }
+  .runbar[hidden]{display:none}
+  .runbar .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#34D399;animation:blink 1s ease-in-out infinite}
+  .runbar.wait .dot{background:#FBBF24}
+  .runbar.stop .dot{background:#9CA3AF;animation:none}
+  .runbar.err .dot{background:#F87171;animation:none}
+  .runbar .rt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .runbar .rm{flex:none;font-weight:800;font-size:10px;letter-spacing:.4px;padding:1px 7px;border-radius:8px;background:#0E7490;color:#E0F2FE}
+  .runbar .rm.vip{background:linear-gradient(90deg,#F59E0B,#FDE68A);color:#3B2A00}
+  .runbar .rc{flex:none;color:var(--mut);font-variant-numeric:tabular-nums}
+  @keyframes blink{50%{opacity:.35}}
+
   .msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 10px 10px;-webkit-overflow-scrolling:touch}
   .b{
     max-width:88%;width:fit-content;margin:6px 0 0;padding:8px 12px;border-radius:16px;
@@ -138,6 +154,10 @@
   <button class="chip" id="btnImg">Jawab dari gambar</button>
 </div>
 
+<div class="runbar" id="runBar" hidden aria-live="polite">
+  <i class="dot"></i><span class="rt" id="runTxt"></span><span class="rm" id="runMode"></span><span class="rc" id="runCnt"></span>
+</div>
+
 <div class="msgs" id="msgs" aria-live="polite"></div>
 
 <div class="inputrow">
@@ -192,6 +212,32 @@
   var runChecked = 0;  // jumlah jawaban terpilih sebelum lanjut (untuk mendeteksi reset pilihan)
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
+
+  /* ---------- Status Jalankan otomatis ---------- */
+  // Lama antrean user biasa per soal (ms). Nilai awal = bawaan server; diperbarui dari jawaban /api/solve (field queue).
+  var QUEUE_MS = 3000, queueTick = null;
+  function setRun(text, kind) {
+    var bar = $('runBar'); if (!bar) return;
+    bar.hidden = false;
+    bar.className = 'runbar' + (kind ? ' ' + kind : '');
+    $('runTxt').textContent = text;
+    var m = $('runMode'); m.textContent = VIP ? '⚡ VIP · CEPAT' : 'USER · ±' + Math.round(QUEUE_MS / 1000) + ' DTK';
+    m.className = 'rm' + (VIP ? ' vip' : '');
+    $('runCnt').textContent = runCount + ' soal';
+  }
+  function clearQueueTick() { clearInterval(queueTick); queueTick = null; }
+  // Saat soal dikirim ke AI: user biasa melihat hitung mundur antrean, VIP langsung "AI menjawab".
+  function runSolveStatus() {
+    clearQueueTick();
+    if (VIP || QUEUE_MS <= 0) { setRun('AI menjawab soal…'); return; }
+    var until = Date.now() + QUEUE_MS;
+    function tick() {
+      var left = until - Date.now();
+      if (left <= 0) { clearQueueTick(); setRun('AI menjawab soal…'); return; }
+      setRun('Antre pengguna biasa… ' + Math.ceil(left / 1000) + ' dtk', 'wait');
+    }
+    tick(); queueTick = setInterval(tick, 250);
+  }
 
   /* ---------- Label sumber AI (token yang menjawab) ---------- */
   var SRC_NAME = { VIP: 'VIP', USER: 'pengguna', CADANGAN: 'cadangan' };
@@ -249,7 +295,7 @@
 
   function greet() {
     if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
-    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal manual, Soal berikutnya, dan tanya AI (ada antrean beberapa detik). Fitur lain khusus VIP.', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, Jalankan otomatis (jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal), dan tanya AI. Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP (tanpa antrean).', 'a');
   }
 
   var greeted = null;
@@ -260,7 +306,7 @@
     TIER = t; VIP = t === 'vip';
     var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
     var show = VIP ? '' : 'none';
-    ['btnAuto', 'btnRun', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    ['btnAuto', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
     // Kolom tanya tersedia untuk VIP dan user biasa (user biasa dengan antrean).
     var row = document.querySelector('.inputrow'); if (row) row.style.display = '';
     if (!VIP) auto = false;
@@ -361,8 +407,11 @@
     lastHash = h; lastAt = Date.now();
     if (batchMode) batchSeen[h] = true;
     var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
-    if (imgPage) { startImageJob(text, pending, manual || batchMode); return; }
+    if (imgPage) { if (runMode) setRun('Membaca soal dari gambar…'); startImageJob(text, pending, manual || batchMode); return; }
+    if (runMode) runSolveStatus();
     post('solve', { text: text }).then(function (r) {
+      clearQueueTick();
+      if (typeof r.queue === 'number') QUEUE_MS = r.queue;
       if (pending) pending.remove();
       // Teks tidak menghasilkan soal padahal ada gambar di layar: baca soalnya dari gambar.
       if ((!r.items || !r.items.length) && VIP && manual && /\[GAMBAR:/.test(text)) {
@@ -372,6 +421,7 @@
       scanBusy = false;
       showResults(r.items, manual || batchMode, r.src);
     }, function (e) {
+      clearQueueTick();
       if (pending) pending.remove();
       scanBusy = false;
       if (runMode) { runRecover('AI gagal menjawab (' + e.message + ').'); return; }
@@ -513,8 +563,10 @@
 
   function stopRun(msg) {
     clearTimeout(runWatch); clearInterval(runPoll); clearInterval(runDog);
+    clearQueueTick();
     runMode = false; chainBusy = false; batchMode = false; runWaiting = false; runReady = null;
     $('btnRun').textContent = 'Jalankan otomatis ▶';
+    setRun(/^Dihentikan/.test(msg) ? 'Dihentikan' : (/^Selesai/.test(msg) ? 'Selesai' : 'Berhenti'), /^Berhenti/.test(msg) ? 'err' : 'stop');
     add(msg + ' (' + runCount + ' soal diproses)', 'a');
     H.toast(msg);
   }
@@ -525,6 +577,7 @@
     var prev = runReady.prev;
     runReady = null;
     clearInterval(runPoll); clearTimeout(runWatch);
+    setRun('Pindah ke soal berikutnya…');
     H.next();
     runPrev = prev; runNextAt = Date.now(); runRetry = 0; runWaiting = true; chainBusy = false;
     runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 500);
@@ -554,6 +607,7 @@
     runFail++;
     if (runFail <= RUN_TRIES) {
       add(why + ' Mencoba lagi (' + runFail + '/' + RUN_TRIES + ')…', 'a');
+      setRun('Mencoba lagi (' + runFail + '/' + RUN_TRIES + ')…', 'wait');
       delete batchSeen[h]; lastHash = 0;
       setTimeout(function () { if (runMode) scan(false); }, 1500 * runFail);
       return;
@@ -564,12 +618,14 @@
       return;
     }
     add('Soal ini dilewati (tidak bisa diproses). Lanjut ke soal berikutnya.', 'a');
+    setRun('Soal dilewati, lanjut…', 'wait');
     advance(h);
   }
 
   // Menunggu tombol lanjut aktif lalu menekannya (dipakai setelah memilih jawaban atau melewati soal).
   function advance(curHash) {
     var t0 = Date.now();
+    setRun('Menunggu tombol lanjut…');
     runReady = { since: t0, minAt: t0 + BEFORE_NEXT_MIN + Math.random() * BEFORE_NEXT_JITTER, prev: curHash };
     clearInterval(runPoll);
     runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 350);
@@ -589,6 +645,7 @@
       runCount += skipped || 1;
       if (++runSkips > RUN_SKIP_MAX) { stopRun('Berhenti: ' + RUN_SKIP_MAX + ' soal berturut-turut tidak punya opsi untuk dipilih (soal isian?). Jawab manual lalu jalankan lagi.'); return; }
       add('Soal ' + runCount + ' dilewati (isian / tidak ada opsi untuk dipilih). Lanjut…', 'a');
+      setRun('Soal isian dilewati, lanjut…', 'wait');
       chainBusy = true;
       advance(lastHash);
       return;
@@ -596,6 +653,7 @@
     runSkips = 0; runFail = 0;
     if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
     chainBusy = true;
+    setRun('Memilih jawaban…');
     var curHash = lastHash;
     var n = 0;
     (function step() {
@@ -684,14 +742,15 @@
     scan(true);
   });
   $('btnRun').addEventListener('click', function () {
-    if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
+    applyTier();
     if (runMode) { stopRun('Dihentikan.'); return; }
     runMode = true; batchMode = true; chainBusy = false;
     batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;
     runFail = 0; runSkips = 0; runNoChange = 0; runWaiting = false; runReady = null;
     startWatchdog();
     $('btnRun').textContent = 'Stop ■';
-    add('Mode otomatis aktif: scan → pilih jawaban → soal berikutnya. Ketuk Stop kapan saja. Tombol Kirim/Selesai tidak ditekan otomatis.', 'a');
+    add('Mode otomatis aktif' + (VIP ? ' (VIP, tanpa antrean)' : ' (pengguna biasa, jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal)') + ': scan → pilih jawaban → soal berikutnya. Ketuk Stop kapan saja. Tombol Kirim/Selesai tidak ditekan otomatis.', 'a');
+    setRun('Memindai soal…');
     scan(true);
   });
   $('btnAuto').addEventListener('click', function () {

@@ -187,7 +187,8 @@ export default async function handler(req, res) {
     }
     const items = parseItems(data?.choices?.[0]?.message?.content);
     if (!items) return res.status(502).json({ error: 'AI mengirim format yang tidak valid. Coba scan lagi.' });
-    return res.status(200).json({ items, src: aiSource(result) });
+    // queue = lama antrean (ms) yang dikenakan pada tingkatan ini; dipakai panel untuk menampilkan status hitung mundur.
+    return res.status(200).json({ items, src: aiSource(result), queue: plan.delayMs });
   } catch (err) {
     const timedOut = err?.name === 'AbortError';
     console.error('solve failed', err);
