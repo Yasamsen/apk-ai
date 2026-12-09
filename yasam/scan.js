@@ -128,29 +128,234 @@
     return t;
   }
 
+  // ===== Gambar: soal bergambar & opsi berupa gambar =====
+  // Mendeteksi elemen bergambar (<img>, <svg>, <canvas>, background-image), mengelompokkan opsi yang berupa gambar
+  // (2-8 kotak berukuran mirip yang bisa diketuk), memberi tanda data-w2a-opt="A".."H" sesuai urutan baca
+  // (kiri ke kanan, atas ke bawah), dan bisa menempelkan lencana huruf di layar sebelum layar dipotret.
+  function hashStr(s) {
+    var h = 5381;
+    s = String(s || '');
+    for (var j = 0; j < s.length && j < 3000; j++) h = ((h << 5) + h + s.charCodeAt(j)) | 0;
+    return (h >>> 0).toString(36);
+  }
+
+  var BG_SEL = '[style*="background"],[class*="img"],[class*="image"],[class*="pic"],[class*="foto"],[class*="gambar"],[class*="opt"],[class*="choice"],[class*="answer"],[class*="jawab"],[class*="pilihan"],[class*="card"],[class*="item"]';
+  var gfxCache = null, gfxAt = 0, badgeTimer = null, badgeAt = 0;
+
+  // Elemen bergambar yang tampil. Hasil disimpan 250 ms agar scan beruntun tetap ringan.
+  function visuals() {
+    var now = Date.now();
+    if (gfxCache && now - gfxAt < 250) return gfxCache;
+    var out = [];
+    var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+    function visible(el) {
+      try {
+        var r = el.getBoundingClientRect();
+        if (r.width < 40 || r.height < 40) return null;
+        if (vw && (r.right <= 0 || r.left >= vw)) return null;
+        var cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
+        return { r: r, cs: cs };
+      } catch (e) { return null; }
+    }
+    try {
+      var list = document.querySelectorAll('img,svg,canvas');
+      for (var i = 0; i < list.length && i < 400; i++) {
+        var el = list[i], tag = el.tagName.toLowerCase();
+        if (tag === 'svg') {
+          if (el.parentNode && el.parentNode.closest && el.parentNode.closest('svg')) continue;   // svg bersarang
+          if (el.closest && el.closest('header,nav,footer')) continue;                              // ikon / logo
+        }
+        var v = visible(el);
+        if (v) out.push({ el: el, r: v.r, kind: tag, bg: '' });
+      }
+      var bgs = document.querySelectorAll(BG_SEL);
+      for (var j = 0; j < bgs.length && j < 300; j++) {
+        var b = bgs[j];
+        var br = b.getBoundingClientRect();
+        if (br.width < 40 || br.height < 40) continue;
+        if (br.width >= vw * 0.98 && br.height >= vh * 0.5) continue;   // latar halaman
+        var bv = visible(b);
+        if (!bv) continue;
+        var bi = bv.cs.backgroundImage;
+        if (!bi || bi.indexOf('url(') === -1) continue;
+        if (b.querySelector('img,svg,canvas')) continue;
+        out.push({ el: b, r: bv.r, kind: 'bg', bg: bi });
+      }
+    } catch (e) {}
+    gfxCache = out; gfxAt = now;
+    return out;
+  }
+
+  // Tanda pengenal sebuah gambar: berubah saat soal bergambar berganti, sehingga mode otomatis tahu halamannya sudah baru.
+  function refOf(v) {
+    try {
+      var el = v.el;
+      if (v.kind === 'img') return hashStr(el.currentSrc || el.src || '');
+      if (v.kind === 'svg') return el.childNodes.length > 200 ? hashStr(el.childNodes.length + (el.getAttribute('viewBox') || '')) : hashStr(el.outerHTML.slice(0, 3000));
+      if (v.kind === 'canvas') {
+        if (el.width * el.height > 1500000) return hashStr(el.width + 'x' + el.height);
+        return hashStr(el.toDataURL('image/jpeg', 0.1).slice(-1500));
+      }
+      return hashStr(v.bg);
+    } catch (e) { return ''; }
+  }
+
+  // Apakah kotak u (berisi gambar vEl) tampak seperti pilihan yang bisa diketuk?
+  function clickish(u, vEl) {
+    try {
+      var els = [u, vEl];
+      for (var i = 0; i < els.length; i++) {
+        var e = els[i];
+        if (!e || !e.tagName) continue;
+        if (/^(LABEL|BUTTON|A|LI)$/.test(e.tagName)) return true;
+        var role = e.getAttribute && e.getAttribute('role');
+        if (role && /^(radio|option|button|checkbox)$/.test(role)) return true;
+        if (e.hasAttribute && (e.hasAttribute('onclick') || e.hasAttribute('tabindex'))) return true;
+        if (window.getComputedStyle(e).cursor === 'pointer') return true;
+      }
+      if (u.querySelector && u.querySelector('input[type=radio],input[type=checkbox],[role=radio],[role=option],[onclick],[tabindex]')) return true;
+      if (/(option|opsi|choice|answer|jawab|pilihan|select)/i.test(String(u.className || '') + ' ' + String(u.id || ''))) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  // Opsi berupa gambar, urut baca (kiri ke kanan, atas ke bawah). [] bila tidak ada kelompok 2-8 opsi.
+  function imageOptions() {
+    try {
+      var vs = visuals();
+      if (vs.length < 2) return [];
+      var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+      var units = [], seen = [];
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i], u = v.el;
+        // Naik ke kotak terluar yang masih hanya memuat satu gambar ini.
+        while (u.parentElement && u.parentElement !== document.body && u.parentElement !== document.documentElement) {
+          var p = u.parentElement, c = 0;
+          for (var k = 0; k < vs.length; k++) if (p.contains(vs[k].el)) c++;
+          if (c !== 1) break;
+          u = p;
+        }
+        if (seen.indexOf(u) !== -1) continue;
+        seen.push(u);
+        var r = u.getBoundingClientRect();
+        if (r.width < 40 || r.height < 40) continue;
+        if (r.width > vw * 0.7 && r.height > vh * 0.45) continue;   // gambar soal besar, bukan opsi
+        if (!clickish(u, v.el)) continue;
+        units.push({ el: u, r: r });
+      }
+      // Kelompok terbesar yang ukurannya mirip.
+      var best = [];
+      units.forEach(function (pv) {
+        var cl = units.filter(function (x) {
+          var rw = x.r.width / pv.r.width, rh = x.r.height / pv.r.height;
+          return rw > 0.6 && rw < 1.67 && rh > 0.6 && rh < 1.67;
+        });
+        if (cl.length > best.length) best = cl;
+      });
+      if (best.length < 2 || best.length > 8) return [];
+      // Urutan baca: baris dari atas ke bawah, di tiap baris dari kiri ke kanan.
+      best.sort(function (a, b) { return a.r.top - b.r.top; });
+      var rows = [];
+      best.forEach(function (x) {
+        for (var q = rows.length - 1; q >= 0; q--) {
+          if (Math.abs(x.r.top - rows[q].top) < Math.min(x.r.height, rows[q].h) * 0.5) { rows[q].list.push(x); return; }
+        }
+        rows.push({ top: x.r.top, h: x.r.height, list: [x] });
+      });
+      var ordered = [];
+      rows.forEach(function (row) {
+        row.list.sort(function (a, b) { return a.r.left - b.r.left; });
+        ordered = ordered.concat(row.list);
+      });
+      return ordered.map(function (x) { return x.el; });
+    } catch (e) { return []; }
+  }
+
+  function tagOptions(units) {
+    try {
+      var old = document.querySelectorAll('[data-w2a-opt]');
+      for (var i = 0; i < old.length; i++) old[i].removeAttribute('data-w2a-opt');
+      for (var j = 0; j < units.length; j++) units[j].setAttribute('data-w2a-opt', 'ABCDEFGH'.charAt(j));
+    } catch (e) {}
+  }
+
+  function clearBadges() {
+    clearTimeout(badgeTimer);
+    badgeAt = 0;
+    try {
+      var b = document.querySelectorAll('[data-w2a-badge]');
+      for (var i = 0; i < b.length; i++) b[i].remove();
+    } catch (e) {}
+  }
+
+  // Gulir agar opsi (dan gambar soal di atasnya) tampak di layar, lalu tempel lencana huruf A, B, C... di tiap opsi gambar.
+  // Dipanggil lewat __w2aPick('[W2A:BADGE]') sebelum layar dipotret; dihapus lewat '[W2A:CLEAR]' (atau otomatis setelah 9 dtk).
+  function showBadges() {
+    clearBadges();
+    var units = imageOptions();
+    if (units.length < 2) return 'none';
+    tagOptions(units);
+    var vh = window.innerHeight || 0, vw = window.innerWidth || 0;
+    try {
+      var top = 1e9, bottom = -1e9, first = units[0];
+      units.forEach(function (u) {
+        var r = u.getBoundingClientRect();
+        if (r.top < top) top = r.top;
+        if (r.bottom > bottom) bottom = r.bottom;
+      });
+      var groupTop = top;
+      visuals().forEach(function (v) {
+        if (v.r.width < 120 || v.r.height < 80) return;
+        for (var i = 0; i < units.length; i++) if (units[i].contains(v.el)) return;
+        if (v.r.bottom <= groupTop + 10 && groupTop - v.r.bottom < 700 && v.r.top < top) { top = v.r.top; first = v.el; }
+      });
+      if (top < 0 || bottom > vh) {
+        var tgt = (bottom - top) <= vh * 0.95 ? first : units[0];
+        try { tgt.scrollIntoView({ block: 'start', behavior: 'instant' }); } catch (e) { try { tgt.scrollIntoView(true); } catch (e2) {} }
+        try { window.scrollBy(0, -Math.round(vh * 0.04)); } catch (e) {}
+        gfxCache = null;
+      }
+    } catch (e) {}
+    var made = 0, host = document.body || document.documentElement;
+    units.forEach(function (u, i) {
+      var r = u.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) return;
+      var b = document.createElement('div');
+      b.setAttribute('data-w2a-badge', '1');
+      b.textContent = 'ABCDEFGH'.charAt(i);
+      var x = Math.max(2, Math.min(vw - 34, r.left + 4)), y = Math.max(2, Math.min(vh - 34, r.top + 4));
+      b.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;left:' + x + 'px;top:' + y + 'px;width:30px;height:30px;' +
+        'border-radius:50%;background:#ff5a00;color:#fff;border:2px solid #fff;box-shadow:0 0 0 2px #ff5a00,0 2px 6px rgba(0,0,0,.5);' +
+        'font:700 17px/26px Arial,sans-serif;text-align:center;';
+      host.appendChild(b);
+      made++;
+    });
+    badgeAt = Date.now();
+    badgeTimer = setTimeout(clearBadges, 9000);
+    return 'ok:' + made;
+  }
+
   // Gambar besar yang tampil tidak bisa dibaca sebagai teks; beri tahu AI supaya tidak menebak.
+  // Mencakup <img>, <svg>, <canvas>, dan background-image.
   function imgNote() {
     try {
-      var imgs = document.images, n = 0, alts = [], refs = [], vw = window.innerWidth || 0;
-      for (var i = 0; i < imgs.length && i < 200; i++) {
-        var im = imgs[i], r = im.getBoundingClientRect();
-        if (r.width < 90 || r.height < 40) continue;
-        if (vw && (r.right <= 0 || r.left >= vw)) continue;
-        var cs = window.getComputedStyle(im);
-        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+      var vs = visuals(), n = 0, alts = [], refs = [];
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i];
+        if (v.r.width < 90 || v.r.height < 40) continue;
         n++;
-        var a = (im.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
-        if (a && alts.length < 3) alts.push(a.slice(0, 80));
-        // Tanda pengenal gambar: berubah saat soal bergambar berganti, sehingga mode otomatis tahu halamannya sudah baru.
-        if (refs.length < 3) {
-          var src = String(im.currentSrc || im.src || ''), h = 5381;
-          for (var j = 0; j < src.length && j < 3000; j++) h = ((h << 5) + h + src.charCodeAt(j)) | 0;
-          refs.push((h >>> 0).toString(36));
+        if (v.kind === 'img') {
+          var a = (v.el.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+          if (a && alts.length < 3) alts.push(a.slice(0, 80));
         }
+        // Tanda pengenal gambar: berubah saat soal bergambar berganti, sehingga mode otomatis tahu halamannya sudah baru.
+        if (refs.length < 4) refs.push(refOf(v));
       }
       return n ? '[GAMBAR: ' + n + ' gambar tampil di halaman, isinya tidak terbaca' + (alts.length ? '; alt: ' + alts.join(' | ') : '') + '; ref: ' + refs.join(',') + ']' : '';
     } catch (e) { return ''; }
   }
+  // ===== Akhir gambar =====
   // ===== Akhir rumus matematika =====
 
   function pageText() {
@@ -222,6 +427,7 @@
         var el = n.parentElement;
         var tag = el && el.tagName;
         if (!el || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        if (el.closest && el.closest('[data-w2a-badge]')) continue;   // lencana huruf buatan kita bukan isi soal
         // Rumus: ganti seluruh penampungnya dengan LaTeX satu kali, lewati teks mentah di dalamnya.
         var mi = mathInfo(el);
         if (mi) {
@@ -271,6 +477,8 @@
   }
 
   window.__w2aScan = function () {
+    // Lencana yang tertinggal lebih dari 1,5 detik dibersihkan supaya tidak mengotori teks halaman.
+    if (badgeAt && Date.now() - badgeAt > 1500) clearBadges();
     var t = pageText();
     var checked = document.querySelectorAll('input[type=radio]:checked,input[type=checkbox]:checked,[aria-checked=true]').length;
     var v = visibleText();
@@ -278,7 +486,16 @@
     // Gambar yang tidak terbaca dicatat di akhir teks agar AI tidak menebak soal yang butuh gambar.
     var note = imgNote();
     if (note) { t = t.slice(0, 6800) + '\n' + note; v = v.slice(0, 6800) + '\n' + note; }
-    return { quiz: quiz, text: t, vis: v, vq: vq, nextReady: !!findNext(), checked: checked };
+    // Opsi berupa gambar: ditandai (data-w2a-opt) sesuai urutan baca; imgQ = ada gambar besar di luar opsi (gambar soal).
+    var units = imageOptions();
+    tagOptions(units);
+    var imgQ = false;
+    try {
+      imgQ = visuals().some(function (g) {
+        return g.r.width >= 120 && g.r.height >= 80 && !units.some(function (u) { return u.contains(g.el); });
+      });
+    } catch (e) {}
+    return { quiz: quiz, text: t, vis: v, vq: vq, nextReady: !!findNext(), checked: checked, imgOpts: units.length, imgQ: imgQ };
   };
 
   function findQuestionNode(qn) {
@@ -398,16 +615,42 @@
     return false;
   }
 
+  // Opsi berupa gambar: pilih kotak yang bertanda data-w2a-opt sama dengan huruf lencana (A, B, C...).
+  function pickByImage(key) {
+    try {
+      var k = String(key || '').toUpperCase();
+      if (!/^[A-H]$/.test(k)) return false;
+      var el = document.querySelector('[data-w2a-opt="' + k + '"]');
+      if (!el || !document.documentElement.contains(el)) return false;
+      if (controlFor(el)) { activate(el); return true; }
+      try { el.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (e) { try { el.scrollIntoView(); } catch (e2) {} }
+      // Klik gambarnya: kejadian naik (bubble) ke kotak opsi dan leluhurnya, jadi pemroses klik di mana pun ikut terpanggil.
+      fireClick(el.querySelector('img,svg,canvas,picture') || el);
+      var old = el.style.outline;
+      el.style.outline = '3px solid #57d3a5';
+      setTimeout(function () { el.style.outline = old; }, 1600);
+      return true;
+    } catch (e) {}
+    return false;
+  }
+
   // Dipanggil saat pengguna mengetuk sebuah opsi di panel AI.
+  // Perintah khusus dari panel: '[W2A:BADGE]' (tempel lencana huruf pada opsi gambar) dan '[W2A:CLEAR]' (hapus lencana).
   window.__w2aPick = function (q, optText, key) {
     try {
-      // Soal dari gambar ditandai "[GAMBAR] " oleh panel: opsinya ada di gambar, jadi cocokkan lewat huruf dulu.
+      if (q === '[W2A:BADGE]') return showBadges();
+      if (q === '[W2A:CLEAR]') { clearBadges(); return 'ok'; }
+      // Soal dari gambar ditandai "[GAMBAR] " oleh panel: opsi bisa berupa gambar, jadi coba kotak opsi gambar dulu,
+      // lalu (bila opsinya hanya huruf) penanda huruf, baru teks opsi, dan terakhir lagi penanda huruf.
+      var viaImg = false;
       if (/^\[GAMBAR\]\s*/.test(String(q || ''))) {
         q = String(q).replace(/^\[GAMBAR\]\s*/, '');
-        if (pickByLetter(key)) return 'ok';
+        if (pickByImage(key)) return 'ok';
+        viaImg = true;
+        if (/^\(?[A-Ha-h][\.\)]?$/.test(String(optText || '').trim()) && pickByLetter(key)) return 'ok';
       }
       var want = stripKey(optText);
-      if (!want) return 'notfound';
+      if (!want) return (viaImg && pickByLetter(key)) ? 'ok' : 'notfound';
       // Bagian rumus pada soal tidak ada sebagai teks biasa di halaman, jadi dibuang dari kunci pencarian.
       // Soal berrumus terpecah jadi beberapa teks di halaman, jadi pakai potongan teks polos terpanjang.
       var qn = '';
@@ -436,6 +679,7 @@
           if (nd === document.body) break;
         }
       }
+      if (viaImg && pickByLetter(key)) return 'ok';
     } catch (e) {}
     return 'notfound';
   };
@@ -454,11 +698,20 @@
   };
 
   // Beri tahu aplikasi saat isi halaman berubah (soal berikutnya pada kuis satu-halaman).
+  // Penambahan/penghapusan lencana huruf buatan kita diabaikan agar tidak memicu scan ulang.
   if (!window.__w2aObs) {
     window.__w2aObs = true;
     var timer = null;
     try {
-      new MutationObserver(function () {
+      new MutationObserver(function (muts) {
+        var real = false;
+        for (var i = 0; i < muts.length && !real; i++) {
+          var m = muts[i];
+          if (m.type !== 'childList') { real = true; break; }
+          var ns = [].slice.call(m.addedNodes).concat([].slice.call(m.removedNodes));
+          if (!ns.length || !ns.every(function (n) { return n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-w2a-badge'); })) real = true;
+        }
+        if (!real) return;
         clearTimeout(timer);
         timer = setTimeout(function () {
           try { if (window.AndroidScan) window.AndroidScan.onContentChanged(); } catch (e) {}
