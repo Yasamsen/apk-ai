@@ -37,7 +37,21 @@ const IMAGE_PROMPT =
   ' SOAL BERUPA GAMBAR: soal ada pada gambar tangkapan layar yang dilampirkan; teks halaman (bila ada) hanya pelengkap dan ' +
   'bisa tidak lengkap. Baca SEMUA soal beserta semua opsi (A, B, C, ... termasuk yang tertulis di dalam gambar, juga rumus, ' +
   'angka, tabel, dan grafik), lalu jawab. Salin isi tiap opsi dari gambar ke field text; jika opsi hanya berupa huruf, ' +
-  'isi text dengan hurufnya. Jika gambar memuat beberapa soal, kembalikan semuanya sesuai urutan. Abaikan bagian layar yang bukan soal.';
+  'isi text dengan hurufnya. Jika gambar memuat beberapa soal, kembalikan semuanya sesuai urutan. Abaikan bagian layar yang bukan soal. ' +
+  'Bila soal merujuk ke gambar/diagram/grafik/tabel/denah yang ada di layar, amati gambarnya dengan teliti ' +
+  '(bentuk, jumlah, warna, arah, posisi, skala, angka dan label di dalamnya) sebelum menjawab.';
+
+// Tambahan prompt bila pilihan jawabannya sendiri berupa gambar. Panel menempelkan lencana huruf di tiap opsi gambar
+// sebelum layar dipotret, dan menandai opsi yang sama di halaman (urutan baca) agar jawaban bisa dipilih otomatis.
+const IMAGE_OPTION_PROMPT =
+  ' OPSI BERUPA GAMBAR: pilihan jawaban pada soal ini adalah gambar, bukan teks. Di layar, tiap opsi bergambar diberi lencana bulat ' +
+  'oranye berhuruf (A, B, C, ...) di pojok kiri-atasnya: pakai HURUF LENCANA itu sebagai key. Jika lencana tidak terlihat, ' +
+  'beri huruf berurutan dari kiri ke kanan, baris demi baris dari atas ke bawah. Jumlah opsi bergambar di halaman: __N__. ' +
+  'Kembalikan SEMUA opsi di options. Isi field text tiap opsi dengan deskripsi singkat isi gambarnya (maks 60 karakter, ' +
+  'mis. "segitiga merah menghadap atas"); jangan hanya menulis hurufnya. Telaah tiap gambar dengan teliti ' +
+  '(bentuk, jumlah, warna, arah, posisi, pola, angka/huruf di dalamnya), bandingkan semua opsi satu per satu, lalu pilih yang paling tepat. ' +
+  'Untuk deret/pola gambar, temukan aturan perubahannya pada gambar soal sebelum memilih; untuk soal "gambar yang berbeda", ' +
+  '"bayangan cermin", "hasil rotasi", atau "jaring-jaring", periksa tiap opsi terhadap gambar soal.';
 
 // Tambahan prompt untuk halaman yang berisi soal hitungan/angka.
 const MATH_PROMPT =
@@ -153,6 +167,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Teks halaman kosong.' });
   }
   const mime = ['image/png', 'image/webp'].includes(body?.mime) ? body.mime : 'image/jpeg';
+  // Jumlah opsi yang berupa gambar di halaman (dari panel); 0 bila opsinya teks.
+  const imgOpts = hasImage ? Math.max(0, Math.min(8, Math.floor(Number(body?.opts) || 0))) : 0;
 
   // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
   if (plan.delayMs > 0) await new Promise(r => setTimeout(r, plan.delayMs));
@@ -165,7 +181,12 @@ export default async function handler(req, res) {
     const mathy = hasImage || isMathy(text);
     const pageText = `<<<HALAMAN\n${text || '(tidak ada teks terbaca)'}\nHALAMAN>>>`;
     const messages = [
-      { role: 'system', content: SYSTEM_PROMPT + (hasImage ? IMAGE_PROMPT : '') + (mathy ? MATH_PROMPT : '') },
+      {
+        role: 'system',
+        content: SYSTEM_PROMPT + (hasImage ? IMAGE_PROMPT : '') +
+          (imgOpts >= 2 ? IMAGE_OPTION_PROMPT.replace('__N__', String(imgOpts)) : '') +
+          (mathy ? MATH_PROMPT : '')
+      },
       hasImage
         ? { role: 'user', content: [
             { type: 'text', text: pageText },
