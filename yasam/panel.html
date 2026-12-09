@@ -133,7 +133,7 @@
 <body>
 <header>
   <div class="avatar">Y</div>
-  <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v6</small></div>
+  <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v7</small></div>
   <button class="ib" id="btnHide" aria-label="Sembunyikan">
     <svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.1A9.8 9.8 0 0112 5c5 0 9 4.5 10 7a11 11 0 01-3.2 4.2M6.1 6.1A11 11 0 002 12c1 2.5 5 7 10 7a9.7 9.7 0 004.1-.9"/></svg>
   </button>
@@ -202,7 +202,11 @@
   // Tidak pernah menekan tombol Kirim/Selesai: kirim akhir tetap dilakukan pengguna.
   var RUN_MAX = 2000, WAIT_PICK = 500;
   // Soal berupa gambar: layar dipotret (captureScreen milik aplikasi) lalu dikirim ke /api/solve.
-  var imgJob = null, imgGuard = null;
+  // Bila opsinya berupa gambar, sebelum dipotret tiap opsi diberi lencana huruf (A, B, C...) lewat __w2aPick('[W2A:BADGE]').
+  var imgJob = null, imgGuard = null, lastImgOpts = 0;
+  var BADGE_WAIT = 600; // ms: jeda agar lencana huruf sudah tampil sebelum layar dipotret
+  // Kata yang menandakan soal merujuk ke gambar/diagram/grafik di layar.
+  var PIC_WORDS = /gambar|perhatikan|diagram|grafik|bagan|denah|peta|foto|ilustrasi|pola|image|picture|chart|graph|figure|shown/i;
   var BEFORE_NEXT_MIN = 600, BEFORE_NEXT_JITTER = 300, READY_MAX = 6000; // ms: jeda sebelum lanjut, maks tunggu tombol aktif
   var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
   var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
@@ -372,9 +376,13 @@
     var quiz = !!(o && o.quiz);
     // Pakai hanya teks yang terlihat (carousel: soal lain disembunyikan, teks halaman penuh tidak berubah).
     if (o && o.vq && o.vis) { text = o.vis; quiz = true; }
-    // Halaman soal yang isinya gambar: tidak ada teks soal tetapi ada gambar besar di layar (ditandai [GAMBAR: ...]).
-    // Hanya VIP, dan hanya saat Scan soal diketuk atau mode otomatis (tidak memotret layar diam-diam saat auto scan).
-    var imgPage = VIP && /\[GAMBAR:/.test(text) && !quiz && (manual || runMode);
+    // Halaman soal bergambar: dibaca dari tangkapan layar (hanya VIP, dan hanya saat Scan soal diketuk atau mode otomatis;
+    // auto scan tidak memotret layar diam-diam). Dipakai bila (a) opsi jawabannya berupa gambar, (b) ada gambar besar tanpa
+    // teks soal, atau (c) ada gambar besar dan soal menyebut gambar/grafik/diagram.
+    var hasNote = /\[GAMBAR:/.test(text);
+    var nOpts = (o && o.imgOpts) | 0;
+    lastImgOpts = nOpts;
+    var imgPage = VIP && (manual || runMode) && (nOpts >= 2 || (hasNote && !quiz) || (!!(o && o.imgQ) && PIC_WORDS.test(text)));
     if (!imgPage && (text.length < 20 || (!manual && !quiz))) {
       scanBusy = false;
       if (manual) add('Tidak ada soal yang terdeteksi di halaman ini.', 'a');
@@ -407,7 +415,7 @@
     lastHash = h; lastAt = Date.now();
     if (batchMode) batchSeen[h] = true;
     var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
-    if (imgPage) { if (runMode) setRun('Membaca soal dari gambar…'); startImageJob(text, pending, manual || batchMode); return; }
+    if (imgPage) { if (runMode) setRun(nOpts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar…'); startImageJob(text, pending, manual || batchMode, nOpts); return; }
     if (runMode) runSolveStatus();
     post('solve', { text: text }).then(function (r) {
       clearQueueTick();
@@ -415,7 +423,7 @@
       if (pending) pending.remove();
       // Teks tidak menghasilkan soal padahal ada gambar di layar: baca soalnya dari gambar.
       if ((!r.items || !r.items.length) && VIP && manual && /\[GAMBAR:/.test(text)) {
-        startImageJob(text, add('Soal ada pada gambar, membaca dari layar…', 'a pending'), true);
+        startImageJob(text, add('Soal ada pada gambar, membaca dari layar…', 'a pending'), true, 0);
         return;
       }
       scanBusy = false;
@@ -431,24 +439,36 @@
 
   /* ---------- Soal berupa gambar ---------- */
   // Potret layar lewat aplikasi (captureScreen); gambarnya datang lewat onImage dan dikirim ke /api/solve.
-  function startImageJob(text, pending, show) {
-    imgJob = { text: text, pending: pending, show: show };
+  // nOpts >= 2: opsi jawabannya berupa gambar, jadi tiap opsi diberi lencana huruf dulu supaya AI bisa menyebut hurufnya.
+  function clearBadges() {
+    try { H.pick('[W2A:CLEAR]', 'x', 'x'); } catch (e) {}
+  }
+
+  function startImageJob(text, pending, show, nOpts) {
+    var job = { text: text, pending: pending, show: show, opts: nOpts | 0 };
+    imgJob = job;
     clearTimeout(imgGuard);
     imgGuard = setTimeout(function () {
       if (!imgJob) return;
       var j = imgJob; imgJob = null; scanBusy = false;
+      if (j.opts >= 2) clearBadges();
       if (j.pending) j.pending.remove();
       if (runMode) { runRecover('Layar tidak berhasil dipotret.'); return; }
       if (j.show) add('Layar tidak berhasil dipotret. Coba lagi.', 'a');
     }, 20000);
     scanBusy = true;
-    H.captureScreen();
+    if (job.opts >= 2) {
+      H.pick('[W2A:BADGE]', 'x', 'x');
+      setTimeout(function () { if (imgJob === job) H.captureScreen(); }, BADGE_WAIT);
+    } else {
+      H.captureScreen();
+    }
   }
 
   function solveImage(job, b64, mime) {
-    if (job.pending) job.pending.textContent = 'Membaca soal dari gambar layar…';
-    else if (job.show) job.pending = add('Membaca soal dari gambar layar…', 'a pending');
-    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000) }).then(function (r) {
+    if (job.pending) job.pending.textContent = job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…';
+    else if (job.show) job.pending = add(job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…', 'a pending');
+    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts }).then(function (r) {
       if (job.pending) job.pending.remove();
       scanBusy = false;
       showResults(r.items, job.show, r.src, true);
@@ -722,11 +742,20 @@
       else if (auto) scan(false);
     },
     onImage: function (b64, mime, label) {
-      if (imgJob) { var j = imgJob; imgJob = null; clearTimeout(imgGuard); solveImage(j, b64, mime); return; }
+      if (imgJob) {
+        var j = imgJob; imgJob = null; clearTimeout(imgGuard);
+        if (j.opts >= 2) clearBadges(); // layar sudah dipotret, lencana huruf tidak perlu lagi
+        solveImage(j, b64, mime);
+        return;
+      }
       ocr(b64, mime, label);
     },
     onImageError: function (msg) {
-      if (imgJob) { var j = imgJob; imgJob = null; clearTimeout(imgGuard); scanBusy = false; if (j.pending) j.pending.remove(); }
+      if (imgJob) {
+        var j = imgJob; imgJob = null; clearTimeout(imgGuard); scanBusy = false;
+        if (j.opts >= 2) clearBadges();
+        if (j.pending) j.pending.remove();
+      }
       add(msg || 'Gambar tidak bisa dibaca.', 'a');
     },
     onOpen: function () { applyTier(); isOpen = true; H.badge(''); scrollDown(); },
@@ -761,11 +790,11 @@
   });
   $('btnNext').addEventListener('click', function () { lastAt = 0; lastHash = 0; H.next(); });
   $('btnOcr').addEventListener('click', function () { H.captureScreen(); });
-  // Paksa baca soal dari gambar layar (mis. soal bergambar yang opsinya berupa teks, atau kartu jawaban terasa kurang pas).
+  // Paksa baca soal dari gambar layar (mis. soal bergambar yang opsinya berupa teks atau gambar, atau kartu jawaban terasa kurang pas).
   $('btnImg').addEventListener('click', function () {
     if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
     if (imgJob) { H.toast('Sedang membaca gambar…'); return; }
-    startImageJob('', add('Memotret layar…', 'a pending'), true);
+    startImageJob('', add('Memotret layar…', 'a pending'), true, lastImgOpts);
   });
   $('btnClear').addEventListener('click', resetChat);
   $('btnClose').addEventListener('click', function () { H.close(); });
