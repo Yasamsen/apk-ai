@@ -78,6 +78,8 @@ public class MainActivity extends Activity {
     private int dockDp = 520;
     private static final int MIN_DOCK_H_DP = 220, MIN_DOCK_W_DP = 280;
     private int userH = 0, userW = 0;   // ukuran panel pilihan pengguna (dp); 0 = bawaan dari server
+    private int dockX = -1, dockY = -1; // posisi panel pilihan pengguna (px); -1 = bawaan (tengah bawah)
+    private int moveTopDp = 18, moveBotDp = 62, moveRightDp = 140; // area geser (judul panel); dapat diatur dari server
     private volatile String startScript = "";
     private volatile String finishScript = "";
 
@@ -99,6 +101,8 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("yasam_shell", MODE_PRIVATE);
         userH = prefs.getInt("dock_h", 0);
         userW = prefs.getInt("dock_w", 0);
+        dockX = prefs.getInt("dock_x", -1);
+        dockY = prefs.getInt("dock_y", -1);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#070B16"));
         setContentView(root);
@@ -309,27 +313,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Panel bebas diletakkan di mana saja (seperti bubble): posisi lewat translasi, ukuran lewat layout params.
     private void applyDock() {
         int rootH = root.getHeight(), rootW = root.getWidth();
+        if (rootW <= 0 || rootH <= 0) return;
         int h = dp(userH > 0 ? userH : dockDp);
-        if (rootH > 0) h = Math.min(h, Math.max(dp(160), rootH - dp(28)));
-        boolean full = userW <= 0;
-        int w = full ? ViewGroup.LayoutParams.MATCH_PARENT : dp(userW);
-        if (!full && rootW > 0) w = Math.min(w, rootW - dp(16));
-        int g = Gravity.BOTTOM | (full ? Gravity.START : Gravity.CENTER_HORIZONTAL);
+        h = Math.min(h, Math.max(dp(160), rootH - dp(28)));
+        int w = userW > 0 ? Math.min(dp(userW), rootW - dp(16)) : rootW - dp(16);
         FrameLayout.LayoutParams cur = uiHost.getLayoutParams() instanceof FrameLayout.LayoutParams ? (FrameLayout.LayoutParams) uiHost.getLayoutParams() : null;
-        if (cur != null && cur.height == h && cur.width == w && cur.gravity == g) return;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, g);
-        lp.setMargins(full ? dp(8) : 0, 0, full ? dp(8) : 0, dp(8));
-        uiHost.setLayoutParams(lp);
+        if (cur == null || cur.width != w || cur.height != h || cur.gravity != (Gravity.TOP | Gravity.START) || cur.leftMargin != 0 || cur.topMargin != 0) {
+            uiHost.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.TOP | Gravity.START));
+        }
+        float x = dockX >= 0 ? dockX : (rootW - w) / 2f;
+        float y = dockY >= 0 ? dockY : rootH - h - dp(8);
+        uiHost.setX(Math.max(0, Math.min(rootW - w, x)));
+        uiHost.setY(Math.max(0, Math.min(rootH - h, y)));
     }
 
-    // Kembalikan ukuran panel ke bawaan server (ketuk dua kali pegangan di tepi atas panel).
+    // Kembalikan ukuran & posisi panel ke bawaan (ketuk dua kali pegangan di tepi atas panel).
     private void resetPanelSize() {
-        userH = 0; userW = 0;
-        prefs.edit().remove("dock_h").remove("dock_w").apply();
+        userH = 0; userW = 0; dockX = -1; dockY = -1;
+        prefs.edit().remove("dock_h").remove("dock_w").remove("dock_x").remove("dock_y").apply();
         applyDock();
-        toast("Ukuran panel dikembalikan");
+        toast("Ukuran & posisi panel dikembalikan");
     }
 
     private void placeFab() {
@@ -366,6 +372,7 @@ public class MainActivity extends Activity {
         private int rzMode = 0;          // 0 tidak ada, 1 ubah tinggi (pegangan atas), 2 ubah lebar (pegangan samping)
         private boolean rzMoved = false;
         private int rzStartH, rzStartW;
+        private float rzStartX, rzStartY;
         private long lastTap = 0;
 
         DragLayout(Context c) {
@@ -378,12 +385,14 @@ public class MainActivity extends Activity {
             if ("dock".equals(curMode)) {
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     float x = e.getX(), y = e.getY();
-                    if (y < dp(18)) rzMode = 1;
+                    if (y < dp(moveTopDp)) rzMode = 1;
                     else if (x > getWidth() - dp(18) && Math.abs(y - getHeight() / 2f) < dp(56)) rzMode = 2;
+                    else if (y < dp(moveBotDp) && x < getWidth() - dp(moveRightDp)) rzMode = 3;   // judul panel: geser = pindah
                     else rzMode = 0;
                     if (rzMode != 0) {
                         downX = e.getRawX(); downY = e.getRawY();
                         rzStartH = getHeight(); rzStartW = getWidth();
+                        rzStartX = getX(); rzStartY = getY();
                         rzMoved = false;
                         return true;
                     }
@@ -413,15 +422,28 @@ public class MainActivity extends Activity {
                     if (!rzMoved && Math.hypot(dx, dy) > slop) rzMoved = true;
                     if (!rzMoved) return;
                     float d = getResources().getDisplayMetrics().density;
-                    if (rzMode == 1) {
+                    int rootH = root.getHeight(), rootW = root.getWidth();
+                    if (rzMode == 3) {
+                        // Pindah: ikuti jari, tetap di dalam layar.
+                        dockX = Math.round(rzStartX + dx);
+                        dockY = Math.round(rzStartY + dy);
+                    } else if (rzMode == 1) {
+                        // Tinggi: tepi bawah tetap, tepi atas mengikuti jari.
                         int h = Math.round((rzStartH - dy) / d);
-                        int maxH = Math.round((root.getHeight() - dp(28)) / d);
+                        int maxH = Math.round((rootH - dp(28)) / d);
                         userH = Math.max(MIN_DOCK_H_DP, Math.min(maxH, h));
+                        int hpx = Math.min(dp(userH), Math.max(dp(160), rootH - dp(28)));
+                        dockX = Math.round(rzStartX);
+                        dockY = Math.round(rzStartY + rzStartH - hpx);
                     } else {
+                        // Lebar: simetris terhadap titik tengah panel.
                         int w = Math.round((rzStartW + 2 * dx) / d);
-                        int maxW = Math.round((root.getWidth() - dp(16)) / d);
+                        int maxW = Math.round((rootW - dp(16)) / d);
                         userW = Math.max(MIN_DOCK_W_DP, Math.min(maxW, w));
                         if (userW >= maxW - 8) userW = 0;   // hampir penuh = lebar layar penuh
+                        int wpx = userW > 0 ? Math.min(dp(userW), rootW - dp(16)) : rootW - dp(16);
+                        dockX = Math.round(rzStartX + rzStartW / 2f - wpx / 2f);
+                        dockY = Math.round(rzStartY);
                     }
                     applyDock();
                     break;
@@ -432,7 +454,7 @@ public class MainActivity extends Activity {
                         long now = System.currentTimeMillis();
                         if (now - lastTap < 350) { resetPanelSize(); lastTap = 0; } else lastTap = now;
                     } else if (rzMoved) {
-                        prefs.edit().putInt("dock_h", userH).putInt("dock_w", userW).apply();
+                        prefs.edit().putInt("dock_h", userH).putInt("dock_w", userW).putInt("dock_x", dockX).putInt("dock_y", dockY).apply();
                     }
                     rzMode = 0; rzMoved = false;
                     break;
@@ -490,6 +512,10 @@ public class MainActivity extends Activity {
             }
         }
         @JavascriptInterface public void ready() { uiReady = true; }
+        // Atur area geser (judul panel) dari server: batas atas, batas bawah, dan lebar yang dikecualikan di kanan (tombol), dalam dp.
+        @JavascriptInterface public void setMoveZone(final int topDp, final int bottomDp, final int rightExcludeDp) {
+            moveTopDp = Math.max(4, topDp); moveBotDp = Math.max(moveTopDp + 20, bottomDp); moveRightDp = Math.max(0, rightExcludeDp);
+        }
         @JavascriptInterface public void resetPanelSize() { runOnUiThread(() -> MainActivity.this.resetPanelSize()); }
         @JavascriptInterface public void setMode(final String mode, final int wDp, final int hDp) { runOnUiThread(() -> applyMode(mode, wDp, hDp)); }
         @JavascriptInterface public void tuck(final boolean hidden) { runOnUiThread(() -> tuckFab(hidden)); }
