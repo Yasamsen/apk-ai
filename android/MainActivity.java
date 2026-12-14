@@ -76,6 +76,8 @@ public class MainActivity extends Activity {
     private boolean siteStarted = false;
     private String curMode = "full";
     private int dockDp = 520;
+    private static final int MIN_DOCK_H_DP = 220, MIN_DOCK_W_DP = 280;
+    private int userH = 0, userW = 0;   // ukuran panel pilihan pengguna (dp); 0 = bawaan dari server
     private volatile String startScript = "";
     private volatile String finishScript = "";
 
@@ -95,6 +97,8 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("yasam_shell", MODE_PRIVATE);
+        userH = prefs.getInt("dock_h", 0);
+        userW = prefs.getInt("dock_w", 0);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#070B16"));
         setContentView(root);
@@ -306,14 +310,26 @@ public class MainActivity extends Activity {
     }
 
     private void applyDock() {
-        int rootH = root.getHeight();
-        int h = dp(dockDp);
+        int rootH = root.getHeight(), rootW = root.getWidth();
+        int h = dp(userH > 0 ? userH : dockDp);
         if (rootH > 0) h = Math.min(h, Math.max(dp(160), rootH - dp(28)));
+        boolean full = userW <= 0;
+        int w = full ? ViewGroup.LayoutParams.MATCH_PARENT : dp(userW);
+        if (!full && rootW > 0) w = Math.min(w, rootW - dp(16));
+        int g = Gravity.BOTTOM | (full ? Gravity.START : Gravity.CENTER_HORIZONTAL);
         FrameLayout.LayoutParams cur = uiHost.getLayoutParams() instanceof FrameLayout.LayoutParams ? (FrameLayout.LayoutParams) uiHost.getLayoutParams() : null;
-        if (cur != null && cur.height == h && cur.gravity == Gravity.BOTTOM && cur.width == ViewGroup.LayoutParams.MATCH_PARENT && cur.leftMargin == dp(8)) return;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h, Gravity.BOTTOM);
-        lp.setMargins(dp(8), 0, dp(8), dp(8));
+        if (cur != null && cur.height == h && cur.width == w && cur.gravity == g) return;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, g);
+        lp.setMargins(full ? dp(8) : 0, 0, full ? dp(8) : 0, dp(8));
         uiHost.setLayoutParams(lp);
+    }
+
+    // Kembalikan ukuran panel ke bawaan server (ketuk dua kali pegangan di tepi atas panel).
+    private void resetPanelSize() {
+        userH = 0; userW = 0;
+        prefs.edit().remove("dock_h").remove("dock_w").apply();
+        applyDock();
+        toast("Ukuran panel dikembalikan");
     }
 
     private void placeFab() {
@@ -347,6 +363,10 @@ public class MainActivity extends Activity {
         private boolean dragging = false;
         private float downX, downY, startX, startY;
         private final int slop;
+        private int rzMode = 0;          // 0 tidak ada, 1 ubah tinggi (pegangan atas), 2 ubah lebar (pegangan samping)
+        private boolean rzMoved = false;
+        private int rzStartH, rzStartW;
+        private long lastTap = 0;
 
         DragLayout(Context c) {
             super(c);
@@ -354,6 +374,22 @@ public class MainActivity extends Activity {
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            // Mode panel: pegangan di tepi atas (tinggi) dan tepi kanan tengah (lebar) ditangani langsung di sini.
+            if ("dock".equals(curMode)) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    float x = e.getX(), y = e.getY();
+                    if (y < dp(18)) rzMode = 1;
+                    else if (x > getWidth() - dp(18) && Math.abs(y - getHeight() / 2f) < dp(56)) rzMode = 2;
+                    else rzMode = 0;
+                    if (rzMode != 0) {
+                        downX = e.getRawX(); downY = e.getRawY();
+                        rzStartH = getHeight(); rzStartW = getWidth();
+                        rzMoved = false;
+                        return true;
+                    }
+                }
+                return false;
+            }
             if (!dragEnabled) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -369,7 +405,45 @@ public class MainActivity extends Activity {
             }
         }
 
+        // Ubah ukuran panel: geser pegangan atas ke atas/bawah = tinggi; geser pegangan samping = lebar (simetris).
+        private void handleResize(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!rzMoved && Math.hypot(dx, dy) > slop) rzMoved = true;
+                    if (!rzMoved) return;
+                    float d = getResources().getDisplayMetrics().density;
+                    if (rzMode == 1) {
+                        int h = Math.round((rzStartH - dy) / d);
+                        int maxH = Math.round((root.getHeight() - dp(28)) / d);
+                        userH = Math.max(MIN_DOCK_H_DP, Math.min(maxH, h));
+                    } else {
+                        int w = Math.round((rzStartW + 2 * dx) / d);
+                        int maxW = Math.round((root.getWidth() - dp(16)) / d);
+                        userW = Math.max(MIN_DOCK_W_DP, Math.min(maxW, w));
+                        if (userW >= maxW - 8) userW = 0;   // hampir penuh = lebar layar penuh
+                    }
+                    applyDock();
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!rzMoved && e.getActionMasked() == MotionEvent.ACTION_UP && rzMode == 1) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastTap < 350) { resetPanelSize(); lastTap = 0; } else lastTap = now;
+                    } else if (rzMoved) {
+                        prefs.edit().putInt("dock_h", userH).putInt("dock_w", userW).apply();
+                    }
+                    rzMode = 0; rzMoved = false;
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (rzMode != 0) { handleResize(e); return true; }
             if (!dragEnabled || !dragging) return super.onTouchEvent(e);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE: {
@@ -416,6 +490,7 @@ public class MainActivity extends Activity {
             }
         }
         @JavascriptInterface public void ready() { uiReady = true; }
+        @JavascriptInterface public void resetPanelSize() { runOnUiThread(() -> MainActivity.this.resetPanelSize()); }
         @JavascriptInterface public void setMode(final String mode, final int wDp, final int hDp) { runOnUiThread(() -> applyMode(mode, wDp, hDp)); }
         @JavascriptInterface public void tuck(final boolean hidden) { runOnUiThread(() -> tuckFab(hidden)); }
         @JavascriptInterface public void setScripts(String start, String finish) {
