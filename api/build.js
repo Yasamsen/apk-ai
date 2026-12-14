@@ -1,4 +1,5 @@
 import { anyAiKey } from './_tier.js';
+import { buildTarget } from './_build.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -47,35 +48,54 @@ export default async function handler(req, res) {
     }
   }
 
-  let aiEndpoint = '';
-  if (aiEnabled) {
-    if (!anyAiKey()) {
-      return res.status(400).json({ error: 'Asisten AI aktif, tetapi token AI (GEMINI_API_KEY / OPENAI_API_KEY, atau versi _VIP / _USER) belum diatur di Environment Variables Vercel.' });
-    }
-    aiEndpoint = process.env.AI_ENDPOINT || '';
-    if (!aiEndpoint) {
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-      if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) {
-        return res.status(500).json({ error: 'Tidak bisa menentukan alamat server AI. Atur AI_ENDPOINT di Vercel.' });
+  const target = buildTarget();
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  let inputs;
+
+  if (target.legacy) {
+    // APK lama (build-apk.yml): AI & gerbang key ditanam di APK.
+    let aiEndpoint = '';
+    if (aiEnabled) {
+      if (!anyAiKey()) {
+        return res.status(400).json({ error: 'Asisten AI aktif, tetapi token AI (GEMINI_API_KEY / OPENAI_API_KEY, atau versi _VIP / _USER) belum diatur di Environment Variables Vercel.' });
       }
-      aiEndpoint = `https://${host}/api/chat`;
+      aiEndpoint = process.env.AI_ENDPOINT || '';
+      if (!aiEndpoint) {
+        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader)) {
+          return res.status(500).json({ error: 'Tidak bisa menentukan alamat server AI. Atur AI_ENDPOINT di Vercel.' });
+        }
+        aiEndpoint = `https://${hostHeader}/api/chat`;
+      }
     }
+    let keyEndpoint = '';
+    if (String(process.env.APP_ACCESS_KEY || '').trim() || String(process.env.APP_VIP_KEY || '').trim()) {
+      keyEndpoint = process.env.KEY_ENDPOINT || '';
+      if (!keyEndpoint) {
+        if (!/^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader)) {
+          return res.status(500).json({ error: 'Tidak bisa menentukan alamat verifikasi key. Atur KEY_ENDPOINT di Vercel.' });
+        }
+        keyEndpoint = `https://${hostHeader}/api/verify-key`;
+      }
+    }
+    inputs = { website_url: url, app_name: appName, package_name: packageName, icon_url: iconData ? '' : iconUrl, icon_data: iconData, ai_endpoint: aiEndpoint, key_endpoint: keyEndpoint };
+  } else {
+    // APK cangkang server (build-apk-server.yml): tampilan & logika dimuat dari server ini saat aplikasi dibuka.
+    let serverUrl = String(process.env.SERVER_URL || '').trim().replace(/\/+$/, '');
+    if (!serverUrl) {
+      if (!/^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader)) {
+        return res.status(500).json({ error: 'Tidak bisa menentukan alamat server. Atur SERVER_URL di Vercel (mis. https://apk-ai-e9w41.vercel.app).' });
+      }
+      serverUrl = `https://${hostHeader}`;
+    }
+    let su;
+    try { su = new URL(serverUrl); } catch { su = null; }
+    if (!su || su.protocol !== 'https:' || !su.hostname || su.username || su.password) {
+      return res.status(500).json({ error: 'SERVER_URL harus URL HTTPS yang valid.' });
+    }
+    inputs = { website_url: url, app_name: appName, package_name: packageName, server_url: `https://${su.host}`, icon_url: iconData ? '' : iconUrl, icon_data: iconData };
   }
 
-  // Gerbang key: aktif otomatis jika APP_ACCESS_KEY atau APP_VIP_KEY diisi di Vercel.
-  let keyEndpoint = '';
-  if (String(process.env.APP_ACCESS_KEY || '').trim() || String(process.env.APP_VIP_KEY || '').trim()) {
-    keyEndpoint = process.env.KEY_ENDPOINT || '';
-    if (!keyEndpoint) {
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-      if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) {
-        return res.status(500).json({ error: 'Tidak bisa menentukan alamat verifikasi key. Atur KEY_ENDPOINT di Vercel.' });
-      }
-      keyEndpoint = `https://${host}/api/verify-key`;
-    }
-  }
-
-  const api = `https://api.github.com/repos/${encodeURIComponent(GH_OWNER)}/${encodeURIComponent(GH_REPO)}/actions/workflows/build-apk.yml/dispatches`;
+  const api = `https://api.github.com/repos/${encodeURIComponent(GH_OWNER)}/${encodeURIComponent(GH_REPO)}/actions/workflows/${target.workflow}/dispatches`;
   const gh = await fetch(api, {
     method: 'POST',
     headers: {
@@ -85,10 +105,7 @@ export default async function handler(req, res) {
       'Content-Type': 'application/json',
       'User-Agent': 'web2apk-starter'
     },
-    body: JSON.stringify({
-      ref: 'main',
-      inputs: { website_url: url, app_name: appName, package_name: packageName, icon_url: iconData ? '' : iconUrl, icon_data: iconData, ai_endpoint: aiEndpoint, key_endpoint: keyEndpoint }
-    })
+    body: JSON.stringify({ ref: 'main', inputs })
   });
   if (gh.status !== 204) {
     const detail = await gh.text();
