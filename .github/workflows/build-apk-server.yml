@@ -1,0 +1,272 @@
+name: Build APK (cangkang server)
+
+# APK tipis: semua tampilan & cara kerja ada di server (BASE/yasam/shell.html).
+# Kode Android ada di android/MainActivity.java; build ulang hanya perlu bila file itu berubah.
+
+on:
+  workflow_dispatch:
+    inputs:
+      website_url:
+        description: "HTTPS URL situs yang dibuka di WebView"
+        required: true
+        type: string
+      app_name:
+        description: "Nama aplikasi"
+        required: true
+        type: string
+      package_name:
+        description: "Package ID Android (mis. com.contoh.app)"
+        required: true
+        type: string
+      server_url:
+        description: "HTTPS URL server Yasam AI (mis. https://apk-ai-e9w41.vercel.app)"
+        required: true
+        type: string
+      icon_url:
+        description: "Opsional: URL HTTPS ikon PNG/JPG"
+        required: false
+        type: string
+      icon_data:
+        description: "Opsional: data URL JPEG ikon (diutamakan bila ada)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate inputs
+        env:
+          WEBSITE_URL: ${{ inputs.website_url }}
+          APP_NAME: ${{ inputs.app_name }}
+          PACKAGE_NAME: ${{ inputs.package_name }}
+          SERVER_URL: ${{ inputs.server_url }}
+          ICON_URL: ${{ inputs.icon_url }}
+          ICON_DATA: ${{ inputs.icon_data }}
+        run: |
+          python - <<'PY'
+          import os, re
+          from urllib.parse import urlparse
+          def clean_https(label, value):
+              u = urlparse(value)
+              if u.scheme != "https" or not u.hostname or u.username or u.password or re.search(r'["\\\s<>]', value):
+                  raise SystemExit(label + " harus URL HTTPS yang bersih (tanpa spasi, tanda kutip, atau kredensial)")
+          clean_https("website_url", os.environ["WEBSITE_URL"])
+          clean_https("server_url", os.environ["SERVER_URL"])
+          name = os.environ["APP_NAME"]
+          if not name or len(name) > 40 or any(ord(c) < 32 or c in "<>" for c in name):
+              raise SystemExit("Nama aplikasi tidak valid")
+          if not re.fullmatch(r"[a-z][a-z0-9]*(\.[a-z][a-z0-9]*){1,6}", os.environ["PACKAGE_NAME"]):
+              raise SystemExit("Package name tidak valid")
+          if os.environ.get("ICON_URL"):
+              icon = urlparse(os.environ["ICON_URL"])
+              if icon.scheme != "https" or not icon.hostname or icon.username or icon.password:
+                  raise SystemExit("URL ikon harus HTTPS tanpa kredensial")
+          if len(os.environ.get("ICON_DATA", "")) > 45000:
+              raise SystemExit("Data ikon terlalu besar")
+          PY
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Locate Android SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK root: $SDK_ROOT"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "Android SDK directory not found on runner."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Create Android project
+        env:
+          WEBSITE_URL: ${{ inputs.website_url }}
+          APP_NAME: ${{ inputs.app_name }}
+          PACKAGE_NAME: ${{ inputs.package_name }}
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          mkdir -p app/src/main/java app/src/main/res/values app/src/main/res/drawable app/src/main/res/mipmap-anydpi
+          python - <<'PY'
+          import os, pathlib, html
+
+          def jstr(v):
+              return v.replace("\\", "\\\\").replace('"', '\\"')
+
+          pkg = os.environ["PACKAGE_NAME"]
+          base = os.environ["SERVER_URL"].rstrip("/")
+          src = pathlib.Path("android/MainActivity.java").read_text(encoding="utf-8")
+          src = (src.replace("__PACKAGE__", pkg)
+                    .replace("__URL__", jstr(os.environ["WEBSITE_URL"]))
+                    .replace("__BASE__", jstr(base)))
+          out = pathlib.Path("app/src/main/java") / pathlib.Path(pkg.replace(".", "/"))
+          out.mkdir(parents=True, exist_ok=True)
+          (out / "MainActivity.java").write_text(src, encoding="utf-8")
+
+          app_name = html.escape(os.environ["APP_NAME"], quote=True)
+          pathlib.Path("app/src/main/res/values/strings.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n<resources><string name="app_name">' + app_name + '</string></resources>\n',
+              encoding="utf-8")
+          pathlib.Path("app/src/main/AndroidManifest.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+            <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+            <application android:label="@string/app_name" android:usesCleartextTraffic="false" android:allowBackup="false" android:requestLegacyExternalStorage="true" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name="''' + pkg + '''.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          ''', encoding="utf-8")
+          PY
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+            repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "YasamShell"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+            namespace = System.getenv("PACKAGE_NAME")
+            compileSdk 35
+            defaultConfig {
+              applicationId System.getenv("PACKAGE_NAME")
+              minSdk 21
+              targetSdk 29
+              versionCode 1
+              versionName "2.0"
+            }
+          }
+          EOF
+
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+            <path android:fillColor="#7C3AED" android:pathData="M8,2h32a6,6 0,0 1,6 6v32a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-32a6,6 0,0 1,6 -6z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M12,12h7l5,9l5,-9h7l-9,16v10h-6v-10z"/>
+          </vector>
+          EOF
+          cp app/src/main/res/drawable/ic_launcher.xml app/src/main/res/mipmap-anydpi/ic_launcher.xml
+
+      - name: Apply custom launcher icon (optional)
+        env:
+          ICON_URL: ${{ inputs.icon_url }}
+          ICON_DATA: ${{ inputs.icon_data }}
+        run: |
+          python -m pip install --quiet Pillow
+          python - <<'PY'
+          import base64, io, os, pathlib, urllib.request
+          from PIL import Image, ImageOps
+
+          raw = b""
+          data = os.environ.get("ICON_DATA", "")
+          url = os.environ.get("ICON_URL", "")
+          if data:
+              prefix = "data:image/jpeg;base64,"
+              if not data.startswith(prefix):
+                  raise SystemExit("Format data ikon tidak valid")
+              raw = base64.b64decode(data[len(prefix):], validate=True)
+          elif url:
+              request = urllib.request.Request(url, headers={"User-Agent": "Yasam-IconBuilder/1.0"})
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  if response.geturl().split(":", 1)[0].lower() != "https":
+                      raise SystemExit("Redirect ikon harus tetap HTTPS")
+                  content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+                  if content_type not in ("image/png", "image/jpeg", "image/jpg", "application/octet-stream"):
+                      raise SystemExit("URL ikon harus mengarah ke gambar PNG atau JPG")
+                  raw = response.read(2 * 1024 * 1024 + 1)
+              if len(raw) > 2 * 1024 * 1024:
+                  raise SystemExit("Ikon maksimal 2 MB")
+          else:
+              print("Tanpa ikon kustom; memakai ikon bawaan.")
+              raise SystemExit(0)
+
+          try:
+              image = Image.open(io.BytesIO(raw))
+              if image.format not in ("PNG", "JPEG"):
+                  raise ValueError("Hanya PNG dan JPEG yang didukung")
+              image = ImageOps.exif_transpose(image).convert("RGBA")
+              fitted = ImageOps.fit(image, (192, 192), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+              canvas = Image.new("RGBA", (192, 192), (255, 255, 255, 255))
+              canvas.alpha_composite(fitted)
+          except Exception as exc:
+              raise SystemExit("Ikon tidak bisa dibaca: " + str(exc))
+
+          sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+          for density, size in sizes.items():
+              folder = pathlib.Path("app/src/main/res") / ("mipmap-" + density)
+              folder.mkdir(parents=True, exist_ok=True)
+              canvas.resize((size, size), Image.Resampling.LANCZOS).convert("RGB").save(folder / "ic_launcher.png", format="PNG", optimize=True)
+          default_vector = pathlib.Path("app/src/main/res/mipmap-anydpi/ic_launcher.xml")
+          if default_vector.exists():
+              default_vector.unlink()
+          print("Ikon kustom diterapkan.")
+          PY
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        env:
+          PACKAGE_NAME: ${{ inputs.package_name }}
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yasam-shell-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
+          if-no-files-found: error
