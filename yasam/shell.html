@@ -61,7 +61,7 @@
 
   /* ---------- Panel ---------- */
   #panel{position:fixed;inset:0;flex-direction:column;overflow:hidden;background:var(--bg);border:1px solid var(--line2);border-radius:20px}
-  header{display:flex;align-items:center;gap:10px;flex:none;padding:8px 6px 8px 12px;background:linear-gradient(90deg,#241B5E,#0F1226);border-radius:19px 19px 0 0}
+  header{display:flex;align-items:center;gap:10px;flex:none;padding:18px 6px 8px 12px;background:linear-gradient(90deg,#241B5E,#0F1226);border-radius:19px 19px 0 0}
   .avatar{flex:none;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#7C3AED,#06B6D4);display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff}
   .ttl{flex:1;min-width:0}
   .ttl b{display:block;font-size:16px;line-height:1.15;white-space:nowrap}
@@ -73,13 +73,17 @@
   .ib{flex:none;width:36px;height:36px;border:0;border-radius:10px;background:transparent;color:#C9CDF5;display:grid;place-items:center}
   .ib:active{background:rgba(255,255,255,.08)}
   .ib svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  /* Pegangan ubah ukuran: area sentuhnya ditangani aplikasi (tepi atas = tinggi, tepi kanan tengah = lebar; ketuk dua kali = ukuran awal) */
+  .grip{position:absolute;left:0;right:0;top:0;height:18px;display:grid;place-items:center;z-index:5;pointer-events:none}
+  .grip i{display:block;width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.38)}
+  .sgrip{position:absolute;right:3px;top:50%;margin-top:-26px;width:5px;height:52px;border-radius:3px;background:rgba(255,255,255,.3);pointer-events:none;z-index:5}
   .tools{display:flex;gap:6px;flex:none;overflow-x:auto;scrollbar-width:none;padding:8px 10px 6px}
   .tools::-webkit-scrollbar{display:none}
   .chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:12px;white-space:nowrap}
   .chip.pri{background:var(--grad);border-color:transparent;color:#fff}
   .chip:active{opacity:.8}
   body.typing .tools{display:none}
-  body.typing header{padding-top:5px;padding-bottom:5px}
+  body.typing header{padding-bottom:5px}
   body.typing .avatar{width:26px;height:26px;font-size:13px}
   body.typing .ttl small{display:none}
   .runbar{flex:none;display:flex;align-items:center;gap:8px;margin:0 10px 4px;padding:7px 11px;border-radius:12px;background:var(--deep);border:1px solid var(--line2);font-size:12.5px}
@@ -143,6 +147,7 @@
 <button id="fab" aria-label="Buka Yasam AI">Y</button>
 
 <div id="panel">
+  <div class="grip"><i></i></div><div class="sgrip"></div>
   <header>
     <div class="avatar">Y</div>
     <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v8 (server)</small></div>
