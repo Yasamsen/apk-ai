@@ -1,0 +1,12 @@
+{
+  "requireKey": true,
+  "splashMs": 2200,
+  "onPickFail": "stop",
+  "fab": { "size": 56 },
+  "panel": { "heightDp": 520 },
+  "watermark": "YasamDev",
+  "text": {
+    "gateTitle": "Masukkan Key",
+    "gateSub": "Masukkan key akses untuk membuka aplikasi."
+  }
+}
