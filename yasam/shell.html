@@ -1,0 +1,1063 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Yasam AI</title>
+<style>
+  :root{
+    --bg:#0F1226; --card:#1A1D3A; --deep:#0A0C1C; --line:#2B2F5C; --line2:#2A2F66;
+    --text:#EAEAFF; --mut:#9AA0D6;
+    --grad:linear-gradient(90deg,#7C3AED,#06B6D4);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;background:transparent;overflow:hidden}
+  body{color:var(--text);font:14.5px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+
+  /* Tampilan ditentukan oleh data-mode (ukuran jendela dari aplikasi) dan data-view (isi layar penuh). */
+  #splash,#gate,#fab,#panel,#fatal{display:none}
+  body[data-mode=full]{background:#070B16}
+  body[data-mode=full][data-view=splash] #splash{display:flex}
+  body[data-mode=full][data-view=gate] #gate{display:flex}
+  body[data-mode=full][data-view=fatal] #fatal{display:flex}
+  body[data-mode=fab] #fab{display:grid}
+  body[data-mode=dock] #panel{display:flex}
+
+  /* ---------- Splash ---------- */
+  #splash,#gate,#fatal{position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px}
+  .logo{position:relative;width:88px;height:88px;border-radius:50%;background:linear-gradient(135deg,#7C3AED,#06B6D4);
+    display:grid;place-items:center;font-size:40px;font-weight:800;color:#fff;animation:pop .55s cubic-bezier(.2,1.6,.4,1) both}
+  .logo::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #7C3AED;animation:ring 1.2s ease-out infinite .45s;opacity:0}
+  @keyframes ring{from{transform:scale(1);opacity:.7}to{transform:scale(1.9);opacity:0}}
+  @keyframes pop{from{transform:scale(.2);opacity:0}to{transform:none;opacity:1}}
+  .name{margin-top:18px;font-size:32px;font-weight:800;letter-spacing:.5px}
+  .name span{display:inline-block;opacity:0;transform:translateY(16px);animation:rise .4s ease-out forwards}
+  .name span.c{color:#22D3EE}
+  @keyframes rise{to{opacity:1;transform:none}}
+  .tag{margin-top:6px;color:#8F94C9;font-size:12px;letter-spacing:.12em;opacity:0;animation:rise .5s ease-out forwards 1.1s}
+  .bar{margin-top:28px;width:130px;height:4px;border-radius:3px;background:#1A1D3A;overflow:hidden}
+  .bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:var(--grad);animation:fill 1.7s ease-in-out forwards .25s}
+  @keyframes fill{to{transform:scaleX(1)}}
+
+  /* ---------- Gerbang key ---------- */
+  #gate{background:#101827}
+  #gate h1{margin:0;font-size:24px;color:#fff}
+  #gate p{margin:8px 0 20px;color:#9CA3AF;font-size:14px}
+  #gate input{width:100%;max-width:420px;border:0;border-radius:12px;background:#1F2937;color:#fff;font:inherit;font-size:16px;padding:13px 14px;outline:none}
+  #gate .st{min-height:20px;margin:10px 0;color:#FCA5A5;font-size:13px}
+  #gate .st.busy{color:#9CA3AF}
+  #gate button,#fatal button{width:100%;max-width:420px;border:0;border-radius:12px;background:var(--grad);color:#fff;font:inherit;font-size:16px;font-weight:700;padding:13px 14px}
+  #gate button[disabled]{opacity:.5}
+  #fatal{background:#101827;color:#EAEAFF}
+  #fatal p{color:#C2CCDC;max-width:420px}
+
+  /* ---------- Tombol melayang ---------- */
+  #fab{position:fixed;inset:0;margin:0;padding:0;border:2px solid rgba(255,255,255,.5);border-radius:50%;
+    background:linear-gradient(135deg,#7C3AED,#06B6D4);color:#fff;font:800 16px system-ui,sans-serif;place-items:center;
+    opacity:.5;transition:opacity .2s,transform .2s;animation:pulse 1.3s ease-in-out infinite alternate 2.4s}
+  #fab.hid{opacity:.2;transform:scale(.55);animation:none}
+  @keyframes pulse{to{transform:scale(1.06)}}
+
+  /* ---------- Panel ---------- */
+  #panel{position:fixed;inset:0;flex-direction:column;overflow:hidden;background:var(--bg);border:1px solid var(--line2);border-radius:20px}
+  header{display:flex;align-items:center;gap:10px;flex:none;padding:8px 6px 8px 12px;background:linear-gradient(90deg,#241B5E,#0F1226);border-radius:19px 19px 0 0}
+  .avatar{flex:none;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#7C3AED,#06B6D4);display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff}
+  .ttl{flex:1;min-width:0}
+  .ttl b{display:block;font-size:16px;line-height:1.15;white-space:nowrap}
+  .tb{display:inline-block;vertical-align:middle;margin-left:6px;padding:1px 7px;border-radius:8px;font-size:10px;font-weight:800;letter-spacing:.5px;background:#2B2F5C;color:#C9CDF5}
+  .tb.vip{background:linear-gradient(90deg,#F59E0B,#FDE68A);color:#3B2A00}
+  .tb.usr{background:#0E7490;color:#E0F2FE}
+  .ttl small{display:block;font-size:10.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ttl small i{color:#34D399;font-style:normal}
+  .ib{flex:none;width:36px;height:36px;border:0;border-radius:10px;background:transparent;color:#C9CDF5;display:grid;place-items:center}
+  .ib:active{background:rgba(255,255,255,.08)}
+  .ib svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .tools{display:flex;gap:6px;flex:none;overflow-x:auto;scrollbar-width:none;padding:8px 10px 6px}
+  .tools::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:12px;white-space:nowrap}
+  .chip.pri{background:var(--grad);border-color:transparent;color:#fff}
+  .chip:active{opacity:.8}
+  body.typing .tools{display:none}
+  body.typing header{padding-top:5px;padding-bottom:5px}
+  body.typing .avatar{width:26px;height:26px;font-size:13px}
+  body.typing .ttl small{display:none}
+  .runbar{flex:none;display:flex;align-items:center;gap:8px;margin:0 10px 4px;padding:7px 11px;border-radius:12px;background:var(--deep);border:1px solid var(--line2);font-size:12.5px}
+  .runbar[hidden]{display:none}
+  .runbar .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#34D399;animation:blink 1s ease-in-out infinite}
+  .runbar.wait .dot{background:#FBBF24}
+  .runbar.stop .dot{background:#9CA3AF;animation:none}
+  .runbar.err .dot{background:#F87171;animation:none}
+  .runbar .rt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .runbar .rm{flex:none;font-weight:800;font-size:10px;letter-spacing:.4px;padding:1px 7px;border-radius:8px;background:#0E7490;color:#E0F2FE}
+  .runbar .rm.vip{background:linear-gradient(90deg,#F59E0B,#FDE68A);color:#3B2A00}
+  .runbar .rc{flex:none;color:var(--mut);font-variant-numeric:tabular-nums}
+  @keyframes blink{50%{opacity:.35}}
+  .msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 10px 10px;-webkit-overflow-scrolling:touch}
+  .b{max-width:88%;width:fit-content;margin:6px 0 0;padding:8px 12px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;animation:pop2 .2s ease-out both}
+  .b.a{background:var(--card);border:1px solid var(--line)}
+  .b.u{margin-left:auto;background:linear-gradient(90deg,#7C3AED,#4F46E5);color:#fff}
+  .b.pending{opacity:.75}
+  @keyframes pop2{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .card{margin-top:8px;padding:10px 12px;border-radius:16px;background:var(--card);border:1px solid var(--line);animation:pop2 .2s ease-out both;-webkit-user-select:text;user-select:text}
+  .card .q{font-weight:700;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .opt{display:block;width:100%;text-align:left;margin-top:6px;padding:9px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--deep);color:var(--text);font:inherit;font-size:14px;overflow-wrap:anywhere}
+  .opt.sug{background:var(--grad);border-color:transparent;color:#fff}
+  .opt:active{opacity:.85}
+  .note{margin-top:6px;font-size:12px;color:var(--mut);white-space:pre-wrap;overflow-wrap:anywhere}
+  .card .row{display:flex;gap:8px;margin-top:8px}
+  .card .row .chip{flex:1}
+  .src{margin-top:6px;font-size:11px;color:var(--mut);-webkit-user-select:none;user-select:none}
+  .src.bk{color:#FBBF24}
+  .ocrtext{margin-top:6px;padding:8px 10px;border-radius:12px;background:var(--deep);border:1px solid var(--line2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;font-size:14px}
+  .inputrow{flex:none;display:flex;align-items:flex-end;gap:8px;padding:8px 10px 10px}
+  textarea{flex:1;min-width:0;resize:none;max-height:96px;background:var(--deep);color:#fff;border:1px solid var(--line2);border-radius:16px;padding:10px 12px;font:inherit;font-size:15px;outline:none}
+  textarea::placeholder{color:#7A7FB5}
+  #send{flex:none;border:0;border-radius:16px;background:var(--grad);color:#fff;font:inherit;font-weight:700;padding:11px 16px}
+  #send.off{opacity:.5}
+</style>
+</head>
+<body data-mode="full" data-view="splash">
+
+<div id="splash">
+  <div class="logo">Y</div>
+  <div class="name" id="spName"></div>
+  <div class="tag" id="spTag">Powered by YasamDev</div>
+  <div class="bar"><i></i></div>
+</div>
+
+<div id="gate">
+  <h1 id="gTitle">Masukkan Key</h1>
+  <p id="gSub">Masukkan key akses untuk membuka aplikasi.</p>
+  <input id="gKey" type="password" placeholder="Key akses" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="st" id="gStat"></div>
+  <button id="gGo">Masuk</button>
+</div>
+
+<div id="fatal">
+  <h2 id="fTitle">Yasam AI butuh internet</h2>
+  <p id="fMsg">Periksa koneksi internet lalu coba lagi.</p>
+  <button id="fRetry">Coba lagi</button>
+</div>
+
+<button id="fab" aria-label="Buka Yasam AI">Y</button>
+
+<div id="panel">
+  <header>
+    <div class="avatar">Y</div>
+    <div class="ttl"><b>Yasam AI <span id="tierBadge" class="tb">…</span></b><small><i>●</i> online · by YasamDev · v8 (server)</small></div>
+    <button class="ib" id="btnHide" aria-label="Sembunyikan">
+      <svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.1A9.8 9.8 0 0112 5c5 0 9 4.5 10 7a11 11 0 01-3.2 4.2M6.1 6.1A11 11 0 002 12c1 2.5 5 7 10 7a9.7 9.7 0 004.1-.9"/></svg>
+    </button>
+    <button class="ib" id="btnClear" aria-label="Hapus percakapan">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>
+    </button>
+    <button class="ib" id="btnClose" aria-label="Tutup">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+
+  <div class="tools" id="tools">
+    <button class="chip pri" id="btnScan">Scan soal</button>
+    <button class="chip" id="btnAuto">Auto scan: ON</button>
+    <button class="chip" id="btnNext">Soal berikutnya →</button>
+    <button class="chip pri" id="btnRun">Jalankan otomatis ▶</button>
+    <button class="chip" id="btnOcr">Salin teks layar</button>
+    <button class="chip" id="btnImg">Jawab dari gambar</button>
+    <button class="chip" id="btnLog">Salin log</button>
+  </div>
+
+  <div class="runbar" id="runBar" hidden aria-live="polite">
+    <i class="dot"></i><span class="rt" id="runTxt"></span><span class="rm" id="runMode"></span><span class="rc" id="runCnt"></span>
+  </div>
+
+  <div class="msgs" id="msgs" aria-live="polite"></div>
+
+  <div class="inputrow">
+    <textarea id="input" rows="1" placeholder="Tanya Yasam AI..." autocomplete="off" autocapitalize="sentences"></textarea>
+    <button id="send">Kirim ➤</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     Yasam AI shell: seluruh tampilan & cara kerja ada di server.
+     Aplikasi (APK) hanya menyediakan WebView situs, WebView overlay ini, dan
+     jembatan generik (evalPage, capture, setMode, ...). Ubah file ini, deploy,
+     tanpa build ulang APK.
+     ===================================================================== */
+
+  var NOOP = function () {};
+  var host = window.YasamHost || {
+    info: function () { return '{}'; }, ready: NOOP, setMode: NOOP, tuck: NOOP, setScripts: NOOP, loadSite: NOOP,
+    evalPage: NOOP, capture: NOOP, imageB64: NOOP, copy: function (t) { try { navigator.clipboard.writeText(t); } catch (e) {} },
+    toast: function (m) { console.log(m); }, openUrl: NOOP, hideKeyboard: NOOP, reloadPage: NOOP, exit: NOOP
+  };
+  var API = location.origin + '/api/';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- Konfigurasi (dapat diubah lewat /yasam/config.json) ---------- */
+  var CFG = {
+    requireKey: true,
+    splashMs: 2200,
+    onPickFail: 'stop',          // 'stop' = berhenti bila jawaban tak bisa dipilih; 'skip' = lewati soal itu
+    fab: { size: 56 },
+    panel: { heightDp: 520 },
+    watermark: 'YasamDev',
+    text: { gateTitle: 'Masukkan Key', gateSub: 'Masukkan key akses untuk membuka aplikasi.' }
+  };
+  function mergeCfg(dst, src) {
+    if (!src || typeof src !== 'object') return dst;
+    Object.keys(src).forEach(function (k) {
+      if (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && dst[k] && typeof dst[k] === 'object') mergeCfg(dst[k], src[k]);
+      else dst[k] = src[k];
+    });
+    return dst;
+  }
+
+  /* ---------- Log diagnosa (tombol "Salin log") ---------- */
+  var logLines = [];
+  function dbg(m) {
+    var d = new Date();
+    logLines.push(('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + ' ' + m);
+    if (logLines.length > 300) logLines.shift();
+  }
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function fetchText(path) {
+    return fetch(path, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    });
+  }
+
+  /* ---------- Jembatan ke aplikasi (semua lewat callback Yasam.on*) ---------- */
+  var pend = {}, seq = 0;
+  var H = {
+    // Jalankan JavaScript di halaman situs; hasil berupa string JSON (atau null bila gagal / lewat batas waktu).
+    evalPage: function (js, ms) {
+      return new Promise(function (res) {
+        var id = 'e' + (++seq);
+        var t = setTimeout(function () { delete pend[id]; res(null); }, ms || 8000);
+        pend[id] = function (v) { clearTimeout(t); res(v); };
+        host.evalPage(id, js);
+      });
+    },
+    // Potret halaman situs (tanpa panel): {b64, mime}.
+    capture: function () {
+      return new Promise(function (res, rej) {
+        var id = 'c' + (++seq);
+        var t = setTimeout(function () { delete pend[id]; rej(new Error('Layar tidak berhasil dipotret.')); }, 15000);
+        pend[id] = function (ok, a, b) { clearTimeout(t); if (ok) res({ b64: a, mime: b }); else rej(new Error(a || 'Layar tidak berhasil dipotret.')); };
+        host.capture(id);
+      });
+    },
+    // Unduh gambar situs lewat aplikasi (membawa cookie halaman).
+    imageB64: function (url) {
+      return new Promise(function (res) {
+        var id = 'i' + (++seq);
+        var t = setTimeout(function () { delete pend[id]; res(null); }, 30000);
+        pend[id] = function (b64, mime) { clearTimeout(t); res(b64 ? { b64: b64, mime: mime } : null); };
+        host.imageB64(id, url);
+      });
+    },
+    toast: function (m) { host.toast(String(m)); },
+    copy: function (t) { host.copy(String(t)); }
+  };
+
+  var SCAN_JS = '', UNLOCK_JS = '', BOOT_JS = '';
+  function parseJson(v) { try { return v == null ? null : JSON.parse(v); } catch (e) { return null; } }
+  // Jalankan ekspresi di halaman situs (skrip scan ikut dikirim agar selalu tersedia) dan kembalikan hasilnya.
+  function pageCall(expr, ms) { return H.evalPage(SCAN_JS + '\n;' + expr, ms).then(parseJson); }
+  var js = JSON.stringify;
+
+  /* ---------- Status umum ---------- */
+  var TIER = 'user', VIP = false, KEY = '';
+  var msgs = $('msgs'), input = $('input'), sendBtn = $('send');
+  var history = [], busy = false, isOpen = false;
+  var auto = true;
+  try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {}
+  var scanBusy = false, pendingManual = false, scanGuard = null, lastHash = 0, lastAt = 0;
+  var scanCards = [];
+  var batchMode = false, batchSeen = Object.create(null), batchTotal = 0;
+  var RUN_MAX = 2000, WAIT_PICK = 500;
+  var imgJob = null, lastImgOpts = 0;
+  var BADGE_WAIT = 600;
+  var PIC_WORDS = /gambar|perhatikan|diagram|grafik|bagan|denah|peta|foto|ilustrasi|pola|image|picture|chart|graph|figure|shown/i;
+  var BEFORE_NEXT_MIN = 600, BEFORE_NEXT_JITTER = 300, READY_MAX = 6000;
+  var runMode = false, runCount = 0, chainBusy = false, runWatch = null;
+  var runWaiting = false, runPrev = 0, runNextAt = 0, runRetry = 0, runPoll = null;
+  var runReady = null;
+  var runFail = 0, runSkips = 0, runNoChange = 0, runDog = null;
+  var RUN_TRIES = 3, RUN_SKIP_MAX = 4, RUN_NOCHANGE_MAX = 4;
+  var runChecked = 0;
+  var QUEUE_MS = 3000, queueTick = null;
+
+  function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
+
+  /* ---------- Mode jendela & tampilan ---------- */
+  var mode = 'full', view = 'splash';
+  function setView(v) { view = v; document.body.setAttribute('data-view', v); }
+  function setMode(m) {
+    mode = m;
+    document.body.setAttribute('data-mode', m);
+    if (m === 'fab') host.setMode('fab', CFG.fab.size, CFG.fab.size);
+    else if (m === 'dock') host.setMode('dock', 0, CFG.panel.heightDp);
+    else host.setMode('full', 0, 0);
+  }
+  var fabEl = $('fab'), tucked = false, pressT = null, longDone = false;
+  function setFabText(t) { fabEl.textContent = t || 'Y'; }
+  function setTuck(b, say) {
+    tucked = b; fabEl.classList.toggle('hid', b); host.tuck(b);
+    if (say) H.toast(b ? 'Yasam AI disembunyikan jadi titik redup di tepi layar. Ketuk titik itu atau tekan lama untuk menampilkan lagi.' : 'Tombol Yasam AI ditampilkan');
+  }
+  function openPanel() {
+    if (mode === 'dock') return;
+    if (tucked) setTuck(false);
+    isOpen = true; setFabText('Y'); setMode('dock'); scrollDown();
+  }
+  function closePanel() {
+    if (mode !== 'dock') return;
+    isOpen = false;
+    try { host.hideKeyboard(); } catch (e) {}
+    document.body.classList.remove('typing');
+    setMode('fab');
+  }
+  fabEl.addEventListener('touchstart', function () {
+    longDone = false; clearTimeout(pressT);
+    pressT = setTimeout(function () { longDone = true; setTuck(!tucked, true); }, 650);
+  }, { passive: true });
+  ['touchmove', 'touchend', 'touchcancel'].forEach(function (ev) {
+    fabEl.addEventListener(ev, function () { clearTimeout(pressT); }, { passive: true });
+  });
+  fabEl.addEventListener('click', function () {
+    if (longDone) { longDone = false; return; }
+    openPanel();
+  });
+
+  /* ---------- Status Jalankan otomatis ---------- */
+  function setRun(text, kind) {
+    var bar = $('runBar'); if (!bar) return;
+    bar.hidden = false;
+    bar.className = 'runbar' + (kind ? ' ' + kind : '');
+    $('runTxt').textContent = text;
+    var m = $('runMode'); m.textContent = VIP ? '⚡ VIP · CEPAT' : 'USER · ±' + Math.round(QUEUE_MS / 1000) + ' DTK';
+    m.className = 'rm' + (VIP ? ' vip' : '');
+    $('runCnt').textContent = runCount + ' soal';
+  }
+  function clearQueueTick() { clearInterval(queueTick); queueTick = null; }
+  function runSolveStatus() {
+    clearQueueTick();
+    if (VIP || QUEUE_MS <= 0) { setRun('AI menjawab soal…'); return; }
+    var until = Date.now() + QUEUE_MS;
+    function tick() {
+      var left = until - Date.now();
+      if (left <= 0) { clearQueueTick(); setRun('AI menjawab soal…'); return; }
+      setRun('Antre pengguna biasa… ' + Math.ceil(left / 1000) + ' dtk', 'wait');
+    }
+    tick(); queueTick = setInterval(tick, 250);
+  }
+
+  /* ---------- Label sumber AI ---------- */
+  var SRC_NAME = { VIP: 'VIP', USER: 'pengguna', CADANGAN: 'cadangan' };
+  function srcName(t) { return SRC_NAME[t] || String(t || '').toLowerCase(); }
+  function srcProv(p) { return p === 'OpenAI' ? 'GPT' : String(p || ''); }
+  function addSrc(parent, src) {
+    if (!src || !src.token) return;
+    var fails = Array.isArray(src.failed) ? src.failed : [];
+    var bk = src.token === 'CADANGAN' || fails.length > 0;
+    var text = (bk ? '⚠ ' : '') + 'AI ' + srcName(src.token) + ' · ' + srcProv(src.provider);
+    if (fails.length) text += ' — ' + fails.map(function (f) { return srcName(f.token) + ' ' + srcProv(f.provider); }).join(', ') + ' habis/limit';
+    var d = document.createElement('div');
+    d.className = 'src' + (bk ? ' bk' : '');
+    d.textContent = text;
+    parent.appendChild(d);
+  }
+
+  function cleanMd(t) {
+    return String(t || '')
+      .replace(/```[a-z]*\n?/gi, '')
+      .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+      .replace(/^\s*[*-]\s+/gm, '• ')
+      .replace(/(\*{1,3}|_{2,3})(\S(?:[^\n]*?\S)?)\1/g, '$2')
+      .replace(/\*{2,}/g, '')
+      .replace(/`/g, '')
+      .trim();
+  }
+
+  function add(text, cls) {
+    var d = document.createElement('div');
+    d.className = 'b ' + (cls || 'a');
+    d.textContent = text;
+    msgs.appendChild(d);
+    scrollDown();
+    return d;
+  }
+
+  function post(path, body) {
+    return fetch(API + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Yasam-Key': KEY },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        if (!res.ok || j.error) throw new Error(j.error || ('Gagal memproses (HTTP ' + res.status + ').'));
+        return j;
+      });
+    }, function () {
+      throw new Error('Tidak bisa terhubung ke server. Periksa koneksi internet.');
+    });
+  }
+
+  function greet() {
+    if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, Jalankan otomatis (jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal), dan tanya AI. Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP (tanpa antrean).', 'a');
+  }
+
+  var greeted = null;
+  function applyTier(t) {
+    if (t) { TIER = t; VIP = t === 'vip'; }
+    if (greeted === TIER) return;
+    var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
+    var show = VIP ? '' : 'none';
+    ['btnAuto', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    if (!VIP) auto = false;
+    else { try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {} }
+    refreshAuto();
+    if (greeted !== null) { msgs.textContent = ''; scanCards = []; history = []; }
+    greeted = TIER; greet();
+  }
+
+  function resetChat() { history = []; scanCards = []; msgs.textContent = ''; greet(); }
+
+  /* ---------- Tanya jawab ---------- */
+  function send() {
+    if (busy) return;
+    var q = input.value.trim();
+    if (!q) return;
+    input.value = ''; resize();
+    add(q, 'u');
+    history.push({ role: 'user', content: q });
+    while (history.length > 12) history.shift();
+    var pending = add(VIP ? 'Yasam AI sedang berpikir…' : 'Yasam AI sedang berpikir… antrean pengguna biasa, tunggu beberapa detik.', 'a pending');
+    busy = true; sendBtn.classList.add('off');
+    post('chat', { messages: history }).then(function (r) {
+      pending.classList.remove('pending');
+      pending.textContent = cleanMd(r.reply);
+      addSrc(pending, r.src);
+      history.push({ role: 'assistant', content: r.reply });
+    }, function (e) {
+      pending.classList.remove('pending');
+      pending.textContent = e.message;
+      history.pop();
+    }).then(function () { busy = false; sendBtn.classList.remove('off'); scrollDown(); });
+  }
+
+  /* ---------- Scan soal ---------- */
+  function hash(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return h;
+  }
+
+  function scan(manual) {
+    if (!SCAN_JS) return;
+    if (scanBusy) { if (manual) H.toast('Sedang memindai...'); return; }
+    if (!manual && Date.now() - lastAt < (runMode ? 300 : 1200)) return;
+    scanBusy = true; pendingManual = manual;
+    clearTimeout(scanGuard);
+    scanGuard = setTimeout(function () { scanBusy = false; }, 10000);
+    pageCall('window.__w2aScan()').then(onPageText);
+  }
+
+  function onPageText(o) {
+    clearTimeout(scanGuard);
+    var manual = pendingManual;
+    var text = (o && o.text) || '';
+    var quiz = !!(o && o.quiz);
+    if (o && o.vq && o.vis) { text = o.vis; quiz = true; }
+    var hasNote = /\[GAMBAR:/.test(text);
+    var nOpts = (o && o.imgOpts) | 0;
+    lastImgOpts = nOpts;
+    var imgPage = VIP && (manual || runMode) && (nOpts >= 2 || (hasNote && !quiz) || (!!(o && o.imgQ) && PIC_WORDS.test(text)));
+    if (!imgPage && (text.length < 20 || (!manual && !quiz))) {
+      scanBusy = false;
+      if (manual) add('Tidak ada soal yang terdeteksi di halaman ini.', 'a');
+      return;
+    }
+    if (runMode && runReady) {
+      scanBusy = false;
+      var now = Date.now();
+      if (o && typeof o.checked === 'number') runChecked = o.checked;
+      var okReady = (o && o.nextReady === false) ? false : true;
+      if ((okReady && now >= runReady.minAt) || now - runReady.since > READY_MAX) fireNext();
+      return;
+    }
+    if (runMode && chainBusy) { scanBusy = false; return; }
+    var h = hash(text);
+    if (runMode && runWaiting) {
+      var reset = (h === runPrev) && runChecked > 0 && o && o.checked === 0 && (Date.now() - runNextAt) > 1000;
+      if (reset) { delete batchSeen[h]; lastHash = 0; runPrev = h + 1; }
+      if (h === runPrev) {
+        var age = Date.now() - runNextAt;
+        if (runRetry < 2 && age > 2000 * (runRetry + 1)) { runRetry++; nextPage(); }
+        scanBusy = false; return;
+      }
+      runWaiting = false; runNoChange = 0; clearInterval(runPoll); clearTimeout(runWatch);
+    }
+    if ((!manual && h === lastHash) || (batchMode && batchSeen[h])) { scanBusy = false; return; }
+    clearTimeout(runWatch);
+    lastHash = h; lastAt = Date.now();
+    if (batchMode) batchSeen[h] = true;
+    var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
+    dbg('soal baru: imgOpts=' + nOpts + ' imgQ=' + !!(o && o.imgQ) + ' quiz=' + quiz + ' vision=' + imgPage);
+    if (imgPage) {
+      if (runMode) setRun(nOpts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar…');
+      startImageJob(text, pending, manual || batchMode, nOpts);
+      return;
+    }
+    if (runMode) runSolveStatus();
+    post('solve', { text: text }).then(function (r) {
+      clearQueueTick();
+      if (typeof r.queue === 'number') QUEUE_MS = r.queue;
+      if (pending) pending.remove();
+      if ((!r.items || !r.items.length) && VIP && manual && /\[GAMBAR:/.test(text)) {
+        startImageJob(text, add('Soal ada pada gambar, membaca dari layar…', 'a pending'), true, 0);
+        return;
+      }
+      scanBusy = false;
+      showResults(r.items, manual || batchMode, r.src);
+    }, function (e) {
+      clearQueueTick();
+      if (pending) pending.remove();
+      scanBusy = false;
+      dbg('solve gagal: ' + e.message);
+      if (runMode) { runRecover('AI gagal menjawab (' + e.message + ').'); return; }
+      if (manual || batchMode) add(e.message, 'a');
+    });
+  }
+
+  /* ---------- Soal berupa gambar ---------- */
+  function clearBadges() { return pageCall('window.__w2aPick("[W2A:CLEAR]","x","x")').catch(NOOP); }
+
+  function startImageJob(text, pending, show, nOpts) {
+    var job = { text: text, pending: pending, show: show, opts: nOpts | 0 };
+    imgJob = job; scanBusy = true;
+    var finished = false;
+    function fail(msg) {
+      if (finished) return;
+      finished = true;
+      if (imgJob === job) imgJob = null;
+      scanBusy = false;
+      if (job.opts >= 2) clearBadges();
+      if (job.pending) job.pending.remove();
+      dbg('gambar gagal: ' + msg);
+      if (runMode) { runRecover(msg); return; }
+      if (job.show) add(msg, 'a');
+    }
+    var prep = job.opts >= 2
+      ? pageCall('window.__w2aPick("[W2A:BADGE]","x","x")').then(function (r) { dbg('lencana: ' + r); return sleep(BADGE_WAIT); })
+      : Promise.resolve();
+    prep.then(function () { return H.capture(); }).then(function (shot) {
+      if (finished || imgJob !== job) return;
+      finished = true; imgJob = null;
+      if (job.opts >= 2) clearBadges();
+      solveImage(job, shot.b64, shot.mime);
+    }).catch(function (e) { fail((e && e.message) || 'Layar tidak berhasil dipotret.'); });
+  }
+
+  function solveImage(job, b64, mime) {
+    var label = job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…';
+    if (job.pending) job.pending.textContent = label;
+    else if (job.show) job.pending = add(label, 'a pending');
+    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts }).then(function (r) {
+      if (job.pending) job.pending.remove();
+      scanBusy = false;
+      dbg('AI gambar: ' + (r.items || []).map(function (it) { return (it && it.answer) || '?'; }).join(','));
+      showResults(r.items, job.show, r.src, true);
+    }, function (e) {
+      if (job.pending) job.pending.remove();
+      scanBusy = false;
+      dbg('solve gambar gagal: ' + e.message);
+      if (runMode) { runRecover('Gambar gagal dibaca (' + e.message + ').'); return; }
+      if (job.show) add(e.message, 'a');
+    });
+  }
+
+  function showResults(items, manual, src, fromImg) {
+    if (!items || !items.length) {
+      if (runMode) { runRecover('Soal belum terbaca.'); return; }
+      if (manual) add(fromImg ? 'Tidak ada soal yang terbaca pada gambar layar.' : 'Tidak ada soal yang dikenali di halaman ini.', 'a');
+      return;
+    }
+    if (fromImg) items.forEach(function (it) { if (it) it._img = true; });
+    if (!batchMode) {
+      scanCards.forEach(function (c) { c.remove(); });
+      scanCards = [];
+      batchTotal = 0;
+    }
+    var shown = 0;
+    items.forEach(function (it) { if (it) { addCard(it, ++batchTotal, src); shown++; } });
+    if (runMode) runChain(items);
+    if (!isOpen) {
+      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
+      setFabText(String(batchMode ? batchTotal : shown));
+    }
+  }
+
+  // Pilih opsi di halaman situs; mengembalikan true bila berhasil.
+  function pickPage(q, text, key) {
+    return pageCall('window.__w2aPick(' + js(q) + ',' + js(text) + ',' + js(key) + ')').then(function (r) {
+      dbg('pilih ' + key + ' -> ' + r);
+      return r === 'ok';
+    });
+  }
+  function nextPage() {
+    return pageCall('window.__w2aNext()').then(function (r) { dbg('lanjut -> ' + r); return r === 'ok'; });
+  }
+
+  function addCard(it, number, src) {
+    var q = cleanMd(it.q), type = it.type || 'mcq', answer = cleanMd(it.answer), note = cleanMd(it.note);
+    var pickQ = (it._img ? '[GAMBAR] ' : '') + q;
+    var opts = Array.isArray(it.options) ? it.options : [];
+    if (!opts.length && type === 'tf') opts = [{ key: 'Benar', text: 'Benar' }, { key: 'Salah', text: 'Salah' }];
+
+    var card = document.createElement('div');
+    card.className = 'card';
+    var qv = document.createElement('div');
+    qv.className = 'q';
+    qv.textContent = number + '. ' + q;
+    card.appendChild(qv);
+
+    if (opts.length) {
+      opts.forEach(function (o) {
+        if (!o) return;
+        var key = String(o.key || ''), text = cleanMd(o.text);
+        var low = answer.toLowerCase();
+        var suggested = !!answer && (low === key.toLowerCase() || low === text.toLowerCase() || (key && low.indexOf(key.toLowerCase() + '.') === 0));
+        var b = document.createElement('button');
+        b.className = 'opt' + (suggested ? ' sug' : '');
+        var label = (!key || key.toLowerCase() === text.toLowerCase()) ? text : key + '. ' + text;
+        b.textContent = (suggested ? '✓ ' : '') + label;
+        b.addEventListener('click', function () {
+          pickPage(pickQ, text, key).then(function (ok) { H.toast(ok ? 'Opsi dipilih di halaman' : 'Opsi tidak ditemukan di halaman. Pilih manual.'); });
+        });
+        card.appendChild(b);
+      });
+    } else if (answer) {
+      var b2 = document.createElement('button');
+      b2.className = 'opt sug';
+      b2.textContent = '✓ ' + answer + '  (ketuk untuk menyalin)';
+      b2.addEventListener('click', function () { H.copy(answer); H.toast('Teks disalin'); });
+      card.appendChild(b2);
+    }
+
+    if (note.trim()) {
+      var nv = document.createElement('div');
+      nv.className = 'note';
+      nv.textContent = note.trim();
+      card.appendChild(nv);
+    }
+    addSrc(card, src);
+    msgs.appendChild(card);
+    scanCards.push(card);
+    scrollDown();
+  }
+
+  /* ---------- Rangkaian otomatis: pilih -> berikutnya ---------- */
+  function suggestedOf(it) {
+    var answer = cleanMd(it.answer).toLowerCase();
+    var opts = Array.isArray(it.options) ? it.options : [];
+    if (!opts.length && (it.type === 'tf')) opts = [{ key: 'Benar', text: 'Benar' }, { key: 'Salah', text: 'Salah' }];
+    if (!answer) return null;
+    for (var i = 0; i < opts.length; i++) {
+      var o = opts[i]; if (!o) continue;
+      var key = String(o.key || ''), text = cleanMd(o.text), k = key.toLowerCase();
+      if (answer === k || answer === text.toLowerCase() || (k && answer.indexOf(k + '.') === 0)) {
+        return { q: (it._img ? '[GAMBAR] ' : '') + cleanMd(it.q), text: text, key: key };
+      }
+    }
+    // Soal bergambar: AI hanya menyebut hurufnya (mis. "B") tanpa daftar opsi yang cocok; pilih lewat penanda huruf.
+    if (it._img && /^[a-h]$/.test(answer)) return { q: '[GAMBAR] ' + cleanMd(it.q), text: answer.toUpperCase(), key: answer.toUpperCase() };
+    return null;
+  }
+
+  function startWatchdog() {
+    clearInterval(runDog);
+    var lastSig = '', still = 0;
+    runDog = setInterval(function () {
+      if (!runMode) { clearInterval(runDog); return; }
+      var isBusy = chainBusy || runReady || runWaiting || scanBusy || imgJob;
+      var sig = runCount + ':' + batchTotal + ':' + lastHash;
+      if (isBusy || sig !== lastSig) { lastSig = sig; still = 0; return; }
+      if (++still >= 2) { still = 0; delete batchSeen[lastHash]; lastHash = 0; scan(false); }
+    }, 8000);
+  }
+
+  function stopRun(msg) {
+    clearTimeout(runWatch); clearInterval(runPoll); clearInterval(runDog);
+    clearQueueTick();
+    runMode = false; chainBusy = false; batchMode = false; runWaiting = false; runReady = null;
+    $('btnRun').textContent = 'Jalankan otomatis ▶';
+    setRun(/^Dihentikan/.test(msg) ? 'Dihentikan' : (/^Selesai/.test(msg) ? 'Selesai' : 'Berhenti'), /^Berhenti/.test(msg) ? 'err' : 'stop');
+    add(msg + ' (' + runCount + ' soal diproses)', 'a');
+    dbg('stop: ' + msg);
+    H.toast(msg);
+  }
+
+  function fireNext() {
+    if (!runMode || !runReady) return;
+    var prev = runReady.prev;
+    runReady = null;
+    clearInterval(runPoll); clearTimeout(runWatch);
+    setRun('Pindah ke soal berikutnya…');
+    nextPage();
+    runPrev = prev; runNextAt = Date.now(); runRetry = 0; runWaiting = true; chainBusy = false;
+    runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 500);
+    armNoChange();
+  }
+
+  function armNoChange() {
+    clearTimeout(runWatch);
+    runWatch = setTimeout(function () {
+      if (!runMode || !runWaiting) return;
+      if (++runNoChange <= RUN_NOCHANGE_MAX) {
+        nextPage(); runNextAt = Date.now(); runRetry = 0;
+        armNoChange();
+        return;
+      }
+      stopRun('Selesai: halaman tidak berganti lagi setelah menekan lanjut berkali-kali, kemungkinan soal sudah habis. Periksa halaman lalu kirim/selesaikan sendiri.');
+    }, 12000);
+  }
+
+  function runRecover(why) {
+    if (!runMode) return;
+    scanBusy = false; chainBusy = false;
+    var h = lastHash;
+    runFail++;
+    if (runFail <= RUN_TRIES) {
+      add(why + ' Mencoba lagi (' + runFail + '/' + RUN_TRIES + ')…', 'a');
+      setRun('Mencoba lagi (' + runFail + '/' + RUN_TRIES + ')…', 'wait');
+      delete batchSeen[h]; lastHash = 0;
+      setTimeout(function () { if (runMode) scan(false); }, 1500 * runFail);
+      return;
+    }
+    runFail = 0;
+    if (++runSkips > RUN_SKIP_MAX) {
+      stopRun('Berhenti: ' + RUN_SKIP_MAX + ' soal berturut-turut tidak bisa diproses. Periksa koneksi/halaman lalu jalankan lagi.');
+      return;
+    }
+    add('Soal ini dilewati (tidak bisa diproses). Lanjut ke soal berikutnya.', 'a');
+    setRun('Soal dilewati, lanjut…', 'wait');
+    advance(h);
+  }
+
+  function advance(curHash) {
+    var t0 = Date.now();
+    setRun('Menunggu tombol lanjut…');
+    runReady = { since: t0, minAt: t0 + BEFORE_NEXT_MIN + Math.random() * BEFORE_NEXT_JITTER, prev: curHash };
+    clearInterval(runPoll);
+    runPoll = setInterval(function () { if (runMode) scan(false); else clearInterval(runPoll); }, 350);
+    clearTimeout(runWatch);
+    runWatch = setTimeout(function () { if (runMode && runReady) fireNext(); }, READY_MAX + 2000);
+  }
+
+  function runChain(items) {
+    var picks = [], skipped = 0;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i]; if (!it) continue;
+      var sg = suggestedOf(it);
+      if (!sg) { skipped++; continue; }
+      picks.push(sg);
+    }
+    if (!picks.length) {
+      runCount += skipped || 1;
+      dbg('tidak ada opsi untuk dipilih (jawaban AI tak cocok dengan opsi)');
+      if (++runSkips > RUN_SKIP_MAX) { stopRun('Berhenti: ' + RUN_SKIP_MAX + ' soal berturut-turut tidak punya opsi untuk dipilih (soal isian?). Jawab manual lalu jalankan lagi.'); return; }
+      add('Soal ' + runCount + ' dilewati (isian / tidak ada opsi untuk dipilih). Lanjut…', 'a');
+      setRun('Soal isian dilewati, lanjut…', 'wait');
+      chainBusy = true;
+      advance(lastHash);
+      return;
+    }
+    runSkips = 0; runFail = 0;
+    if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
+    chainBusy = true;
+    setRun('Memilih jawaban…');
+    var curHash = lastHash;
+    var chain = Promise.resolve(true);
+    picks.forEach(function (p) {
+      chain = chain.then(function (okSoFar) {
+        return pickPage(p.q, p.text, p.key).then(function (ok) {
+          if (ok) return sleep(WAIT_PICK).then(function () { return okSoFar; });
+          // Gagal: coba sekali lagi (halaman mungkin baru bergulir).
+          return sleep(700).then(function () { return pickPage(p.q, p.text, p.key); }).then(function (ok2) {
+            return sleep(WAIT_PICK).then(function () { return okSoFar && ok2; });
+          });
+        });
+      });
+    });
+    chain.then(function (allOk) {
+      if (!runMode) return;
+      if (!allOk) {
+        runPickFail++;
+        dbg('jawaban gagal dipilih (' + runPickFail + ')');
+        if (CFG.onPickFail === 'stop' || runPickFail > 2) {
+          stopRun('Berhenti: jawaban soal ' + (runCount + 1) + ' tidak bisa dipilih otomatis di halaman. Pilih manual (kartu jawaban ada di panel) lalu ketuk Jalankan otomatis lagi. Ketuk "Salin log" untuk melaporkan.');
+          return;
+        }
+        runCount += picks.length;
+        add('Soal ' + runCount + ': jawaban tidak bisa dipilih otomatis, dilewati.', 'a');
+        advance(curHash);
+        return;
+      }
+      runPickFail = 0;
+      runCount += picks.length;
+      add('Soal ' + runCount + ': dipilih. Menunggu tombol lanjut aktif…', 'a');
+      advance(curHash);
+    });
+  }
+  var runPickFail = 0;
+
+  /* ---------- OCR ---------- */
+  function ocr(b64, mime, label) {
+    if (!VIP) { add('Salin teks dari gambar khusus VIP.', 'a'); return; }
+    var pending = add('Membaca teks dari ' + (label || 'foto') + '…', 'a pending');
+    post('ocr', { image: b64, mime: mime || 'image/jpeg' }).then(function (r) {
+      pending.remove();
+      var text = String(r.text || '').trim();
+      if (!text) { add('Tidak ada teks yang terbaca pada ' + (label || 'foto') + '.', 'a'); return; }
+      var card = document.createElement('div');
+      card.className = 'card';
+      var t = document.createElement('div');
+      t.className = 'q';
+      t.textContent = 'Teks dari ' + (label || 'foto');
+      var body = document.createElement('div');
+      body.className = 'ocrtext';
+      body.textContent = text;
+      var row = document.createElement('div');
+      row.className = 'row';
+      var copy = document.createElement('button');
+      copy.className = 'chip pri';
+      copy.textContent = 'Salin semua';
+      copy.addEventListener('click', function () { H.copy(text); H.toast('Teks disalin'); });
+      var close = document.createElement('button');
+      close.className = 'chip';
+      close.textContent = 'Tutup';
+      close.addEventListener('click', function () { card.remove(); });
+      row.appendChild(copy); row.appendChild(close);
+      card.appendChild(t); card.appendChild(body); card.appendChild(row);
+      addSrc(card, r.src);
+      msgs.appendChild(card);
+      scrollDown();
+    }, function (e) {
+      pending.remove();
+      add(e.message, 'a');
+    });
+  }
+
+  function ocrScreen() {
+    if (!VIP) { H.toast('Salin teks layar khusus VIP.'); return; }
+    H.toast('Membaca teks di layar...');
+    H.capture().then(function (s) { ocr(s.b64, s.mime, 'layar'); }, function (e) { H.toast(e.message); });
+  }
+
+  // Tekan lama pada foto di situs: tawarkan salin teks dari foto atau dari seluruh layar.
+  function onImageLongPress(url) {
+    if (!VIP) { H.toast('Salin teks dari foto khusus VIP.'); return; }
+    openPanel();
+    var card = document.createElement('div');
+    card.className = 'card';
+    var t = document.createElement('div');
+    t.className = 'q';
+    t.textContent = 'Foto dipilih';
+    var row = document.createElement('div');
+    row.className = 'row';
+    var a = document.createElement('button');
+    a.className = 'chip pri'; a.textContent = 'Salin teks foto ini';
+    a.addEventListener('click', function () { card.remove(); ocrImage(url); });
+    var b = document.createElement('button');
+    b.className = 'chip'; b.textContent = 'Seluruh layar';
+    b.addEventListener('click', function () { card.remove(); ocrScreen(); });
+    row.appendChild(a); row.appendChild(b);
+    card.appendChild(t); card.appendChild(row);
+    msgs.appendChild(card); scrollDown();
+  }
+
+  function ocrImage(url) {
+    H.toast('Membaca teks dari foto...');
+    if (/^blob:/.test(url)) {
+      H.evalPage('(async function(){try{var r=await fetch(' + js(url) + ');var b=await r.blob();var rd=new FileReader();rd.onloadend=function(){AndroidScan.msg("image",String(rd.result));};rd.readAsDataURL(b);}catch(e){AndroidScan.msg("imageerr",String(e));}})();0');
+      return;
+    }
+    H.imageB64(url).then(function (im) {
+      if (im) ocr(im.b64, im.mime, 'foto');
+      else { H.toast('Foto tidak bisa diunduh langsung, memindai tampilan layar...'); ocrScreen(); }
+    });
+  }
+
+  /* ---------- Dipanggil oleh aplikasi ---------- */
+  function afterPageChange(delay) {
+    if (!KEY && CFG.requireKey) return;
+    if (batchMode) setTimeout(function () { scan(false); }, delay > 800 ? 400 : delay);
+    else if (auto) setTimeout(function () { scan(false); }, delay);
+  }
+  window.Yasam = {
+    onEval: function (id, val) { var f = pend[id]; if (f) { delete pend[id]; f(val); } },
+    onCapture: function (id, b64, mime) { var f = pend[id]; if (f) { delete pend[id]; f(true, b64, mime); } },
+    onCaptureError: function (id, msg) { var f = pend[id]; if (f) { delete pend[id]; f(false, msg); } },
+    onFetchImage: function (id, b64, mime) { var f = pend[id]; if (f) { delete pend[id]; f(b64, mime); } },
+    onPageStarted: function (url) { dbg('halaman: ' + url); },
+    onPageFinished: function () { afterPageChange(1800); },
+    onPageMsg: function (type, payload) {
+      if (type === 'changed') { afterPageChange(0); return; }
+      if (type === 'image') {
+        var comma = String(payload).indexOf(',');
+        var meta = String(payload).slice(0, comma), b64 = String(payload).slice(comma + 1);
+        var m = /data:([^;]+);/.exec(meta);
+        ocr(b64, m ? m[1] : 'image/jpeg', 'foto');
+      } else if (type === 'imageerr') {
+        H.toast('Foto tidak bisa dibaca langsung, memindai tampilan layar...'); ocrScreen();
+      }
+    },
+    onImageLongPress: onImageLongPress,
+    // true bila tombol kembali sudah ditangani oleh tampilan (mis. menutup panel).
+    onBack: function () {
+      if (mode === 'dock') { closePanel(); return true; }
+      return false;
+    }
+  };
+
+  /* ---------- Tombol ---------- */
+  function refreshAuto() { $('btnAuto').textContent = 'Auto scan: ' + (auto ? 'ON' : 'OFF'); }
+  $('btnScan').addEventListener('click', function () {
+    if (runMode) { stopRun('Dihentikan.'); return; }
+    lastHash = 0;
+    scan(true);
+  });
+  $('btnRun').addEventListener('click', function () {
+    if (runMode) { stopRun('Dihentikan.'); return; }
+    runMode = true; batchMode = true; chainBusy = false;
+    batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;
+    runFail = 0; runSkips = 0; runNoChange = 0; runPickFail = 0; runWaiting = false; runReady = null;
+    startWatchdog();
+    $('btnRun').textContent = 'Stop ■';
+    add('Mode otomatis aktif' + (VIP ? ' (VIP, tanpa antrean)' : ' (pengguna biasa, jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal)') + ': scan → pilih jawaban → soal berikutnya. Ketuk Stop kapan saja. Tombol Kirim/Selesai tidak ditekan otomatis.', 'a');
+    setRun('Memindai soal…');
+    scan(true);
+  });
+  $('btnAuto').addEventListener('click', function () {
+    auto = !auto;
+    try { localStorage.setItem('yasam_auto', auto ? '1' : '0'); } catch (e) {}
+    refreshAuto();
+    H.toast(auto ? 'Auto scan aktif' : 'Auto scan dimatikan');
+  });
+  $('btnNext').addEventListener('click', function () {
+    lastAt = 0; lastHash = 0;
+    nextPage().then(function (ok) { H.toast(ok ? 'Lanjut ke soal berikutnya' : 'Tombol berikutnya tidak ditemukan. Tekan manual di halaman.'); });
+  });
+  $('btnOcr').addEventListener('click', ocrScreen);
+  $('btnImg').addEventListener('click', function () {
+    if (!VIP) { H.toast('Fitur ini khusus VIP.'); return; }
+    if (imgJob) { H.toast('Sedang membaca gambar…'); return; }
+    startImageJob('', add('Memotret layar…', 'a pending'), true, lastImgOpts);
+  });
+  $('btnLog').addEventListener('click', function () { H.copy(logLines.join('\n') || '(log kosong)'); H.toast('Log disalin'); });
+  $('btnClear').addEventListener('click', resetChat);
+  $('btnClose').addEventListener('click', closePanel);
+  $('btnHide').addEventListener('click', function () { closePanel(); setTuck(true, true); });
+  sendBtn.addEventListener('click', send);
+
+  function resize() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 96) + 'px';
+  }
+  input.addEventListener('input', resize);
+  input.addEventListener('focus', function () { document.body.classList.add('typing'); setTimeout(scrollDown, 250); });
+  input.addEventListener('blur', function () { document.body.classList.remove('typing'); });
+
+  /* ---------- Awal: splash -> gerbang key -> situs ---------- */
+  function showFatal(msg) {
+    setMode('full'); setView('fatal');
+    $('fMsg').textContent = msg;
+  }
+  $('fRetry').addEventListener('click', function () { location.reload(); });
+
+  function enter(tier) {
+    applyTier(tier);
+    var wm = 'window.__w2aWM=' + js(CFG.watermark || '') + ';';
+    host.setScripts(UNLOCK_JS, SCAN_JS + '\n;' + wm + '\n' + BOOT_JS);
+    host.loadSite();
+    setView('app');
+    setMode('fab');
+    dbg('masuk sebagai ' + tier);
+  }
+
+  function showGate() {
+    $('gTitle').textContent = CFG.text.gateTitle;
+    $('gSub').textContent = CFG.text.gateSub;
+    setMode('full'); setView('gate');
+    var keyEl = $('gKey'), st = $('gStat'), go = $('gGo'), gateBusy = false;
+    function say(msg, isBusy) { st.textContent = msg || ''; st.className = 'st' + (isBusy ? ' busy' : ''); }
+    function submit() {
+      if (gateBusy) return;
+      var k = keyEl.value.trim();
+      if (!k) { say('Key tidak boleh kosong.'); return; }
+      gateBusy = true; go.disabled = true; keyEl.disabled = true; say('Memeriksa key…', true);
+      fetch(API + 'verify-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k }) })
+        .then(function (res) {
+          if (res.status === 200) return res.json().catch(function () { return {}; }).then(function (j) { return { ok: true, tier: j.tier === 'vip' ? 'vip' : 'user' }; });
+          if (res.status === 401) return { msg: 'Key salah atau sudah diganti. Masukkan key yang benar.' };
+          if (res.status === 429) return { msg: 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.' };
+          return { msg: 'Server bermasalah (HTTP ' + res.status + '). Coba lagi.' };
+        }, function () { return { msg: 'Tidak bisa terhubung ke server. Periksa internet lalu coba lagi.' }; })
+        .then(function (r) {
+          gateBusy = false; go.disabled = false; keyEl.disabled = false;
+          if (r.ok) {
+            KEY = k; keyEl.value = ''; say('');
+            try { host.hideKeyboard(); } catch (e) {}
+            enter(r.tier);
+          } else say(r.msg);
+        });
+    }
+    go.addEventListener('click', submit);
+    keyEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+  }
+
+  function boot() {
+    var t0 = Date.now();
+    // Nama pada splash muncul huruf demi huruf.
+    var nm = $('spName'), name = 'YasamDev';
+    for (var i = 0; i < name.length; i++) {
+      var s = document.createElement('span');
+      s.textContent = name.charAt(i);
+      if (i >= 5) s.className = 'c';
+      s.style.animationDelay = (0.5 + i * 0.07) + 's';
+      nm.appendChild(s);
+    }
+    setMode('full'); setView('splash');
+    host.ready();
+    Promise.all([
+      fetchText('/yasam/config.json').then(parseJson).catch(function () { return null; }),
+      fetchText('/yasam/scan.js'),
+      fetchText('/yasam/unlock.js').catch(function () { return ''; }),
+      fetchText('/yasam/boot.js').catch(function () { return ''; })
+    ]).then(function (r) {
+      mergeCfg(CFG, r[0]);
+      SCAN_JS = r[1]; UNLOCK_JS = r[2]; BOOT_JS = r[3];
+      return sleep(Math.max(0, CFG.splashMs - (Date.now() - t0)));
+    }).then(function () {
+      refreshAuto();
+      if (CFG.requireKey) showGate(); else enter('vip');
+    }, function (e) {
+      showFatal('Gagal memuat skrip dari server (' + (e && e.message) + '). Periksa internet lalu coba lagi.');
+    });
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
