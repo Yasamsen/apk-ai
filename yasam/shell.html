@@ -113,6 +113,7 @@
   .card .row .chip{flex:1}
   .src{margin-top:6px;font-size:11px;color:var(--mut);-webkit-user-select:none;user-select:none}
   .src.bk{color:#FBBF24}
+  .src.cache{color:#57D3A5}
   .ocrtext{margin-top:6px;padding:8px 10px;border-radius:12px;background:var(--deep);border:1px solid var(--line2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow-y:auto;font-size:14px}
   .inputrow{flex:none;display:flex;align-items:flex-end;gap:8px;padding:8px 10px 10px}
   textarea{flex:1;min-width:0;resize:none;max-height:96px;background:var(--deep);color:#fff;border:1px solid var(--line2);border-radius:16px;padding:10px 12px;font:inherit;font-size:15px;outline:none}
@@ -376,6 +377,13 @@
   function srcProv(p) { return p === 'OpenAI' ? 'GPT' : String(p || ''); }
   function addSrc(parent, src) {
     if (!src || !src.token) return;
+    if (src.token === 'CACHE') {
+      var c = document.createElement('div');
+      c.className = 'src cache';
+      c.textContent = '⚡ Dari cache · tanpa AI';
+      parent.appendChild(c);
+      return;
+    }
     var fails = Array.isArray(src.failed) ? src.failed : [];
     var bk = src.token === 'CADANGAN' || fails.length > 0;
     var text = (bk ? '⚠ ' : '') + 'AI ' + srcName(src.token) + ' · ' + srcProv(src.provider);

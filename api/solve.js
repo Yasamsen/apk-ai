@@ -209,7 +209,8 @@ export default async function handler(req, res) {
     const rest = plan.cacheDelayMs - waitedMs;
     if (rest > 0) await new Promise(r => setTimeout(r, rest));
     res.setHeader('X-Cache', 'HIT');
-    return res.status(200).json({ items, src: null, queue: plan.delayMs });
+    // src.token "CACHE": panel menampilkan tanda "dari cache" (bukan label token AI).
+    return res.status(200).json({ items, src: { token: 'CACHE', provider: '', fallback: false, failed: [] }, cached: true, queue: plan.delayMs });
   };
   if (keys) {
     const cached = await cacheLookup(keys.read);
