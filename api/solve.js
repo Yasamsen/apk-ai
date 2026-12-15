@@ -3,6 +3,8 @@
 
 import { authorize, aiChain, callAi, aiSource } from './_tier.js';
 import { isMathy, verifyItem } from './_math.js';
+import { cacheKey, cacheGet, cacheSet, coalesce } from './_cache.js';
+import { createHash } from 'node:crypto';
 
 const WINDOW_MS = 60_000;
 const MAX_TEXT = 7000;           // panjang maksimal teks halaman
@@ -119,6 +121,23 @@ function finalize(it) {
   return out;
 }
 
+// Kunci cache: teks halaman tanpa jam hitung mundur (HH:MM:SS) yang berubah tiap detik, ditambah sidik jari gambar bila ada.
+// Teks/opsi yang berbeda sedikit saja (mis. opsi diacak) sengaja menghasilkan kunci berbeda, supaya jawaban tidak salah pakai.
+// Hasil VIP (penalaran lebih besar) boleh dipakai user biasa, tetapi tidak sebaliknya.
+function cacheKeys(tier, text, image, imgOpts) {
+  const stable = String(text || '').replace(/\b\d{1,2}:\d{2}:\d{2}\b/g, '');
+  const img = image ? createHash('sha256').update(image).digest('hex').slice(0, 24) : '';
+  const base = `${stable}\u0000${img}\u0000${imgOpts}`;
+  const own = cacheKey(`solve-${tier}`, base);
+  return { own, read: tier === 'vip' ? [own] : [own, cacheKey('solve-vip', base)] };
+}
+
+async function cacheLookup(keys) {
+  const found = await Promise.all(keys.map(k => cacheGet(k)));
+  const hit = found.find(v => v && Array.isArray(v.items) && v.items.length);
+  return hit ? hit.items : null;
+}
+
 function parseItems(raw) {
   const s = String(raw || '').replace(/```(?:json)?/gi, '').trim();
   const a = s.indexOf('{');
@@ -170,12 +189,34 @@ export default async function handler(req, res) {
   // Jumlah opsi yang berupa gambar di halaman (dari panel); 0 bila opsinya teks.
   const imgOpts = hasImage ? Math.max(0, Math.min(8, Math.floor(Number(body?.opts) || 0))) : 0;
 
+  // Cache: soal yang sama persis dijawab langsung dari server, tanpa memanggil AI dan tanpa antrean.
+  // Halaman tanpa gambar yang memuat "[GAMBAR: ...]" tidak disimpan: isi gambarnya tidak terbaca, jadi jawabannya hanya tebakan.
+  const keys = hasImage || !/\[GAMBAR:/.test(text) ? cacheKeys(tier, text, hasImage ? image : '', imgOpts) : null;
+  const sendCached = items => {
+    res.setHeader('X-Cache', 'HIT');
+    return res.status(200).json({ items, src: null, queue: plan.delayMs });
+  };
+  if (keys) {
+    const cached = await cacheLookup(keys.read);
+    if (cached) return sendCached(cached);
+  }
+  res.setHeader('X-Cache', keys ? 'MISS' : 'BYPASS');
+
   // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
-  if (plan.delayMs > 0) await new Promise(r => setTimeout(r, plan.delayMs));
+  if (plan.delayMs > 0) {
+    await new Promise(r => setTimeout(r, plan.delayMs));
+    // Selama menunggu, user lain mungkin sudah menyimpan jawabannya.
+    if (keys) {
+      const cached = await cacheLookup(keys.read);
+      if (cached) return sendCached(cached);
+    }
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 28_000 - plan.delayMs);
-  try {
+
+  // Panggilan AI; mengembalikan { status, body }. Hanya jawaban yang berhasil dan lengkap yang disimpan ke cache.
+  const generate = async () => {
     // Soal hitungan: prompt khusus, anggaran berpikir lebih besar, dan jawaban dihitung ulang di server.
     // Soal dari gambar isinya belum diketahui, jadi selalu pakai mode matematika (anggaran berpikir besar + hitung ulang).
     const mathy = hasImage || isMathy(text);
@@ -204,12 +245,19 @@ export default async function handler(req, res) {
       const msg = [402, 429].includes(upstream.status)
         ? 'Semua token AI sedang habis/limit. Coba lagi beberapa saat lagi.'
         : 'Layanan AI sedang bermasalah. Coba lagi nanti.';
-      return res.status(502).json({ error: msg });
+      return { status: 502, body: { error: msg } };
     }
     const items = parseItems(data?.choices?.[0]?.message?.content);
-    if (!items) return res.status(502).json({ error: 'AI mengirim format yang tidak valid. Coba scan lagi.' });
+    if (!items) return { status: 502, body: { error: 'AI mengirim format yang tidak valid. Coba scan lagi.' } };
+    if (keys && items.length && items.every(it => it.answer)) await cacheSet(keys.own, { items });
     // queue = lama antrean (ms) yang dikenakan pada tingkatan ini; dipakai panel untuk menampilkan status hitung mundur.
-    return res.status(200).json({ items, src: aiSource(result), queue: plan.delayMs });
+    return { status: 200, body: { items, src: aiSource(result), queue: plan.delayMs } };
+  };
+
+  try {
+    // Permintaan serentak untuk soal yang sama (satu kelas membuka soal yang sama) memakai satu panggilan AI saja.
+    const out = await (keys ? coalesce(keys.own, generate) : generate());
+    return res.status(out.status).json(out.body);
   } catch (err) {
     const timedOut = err?.name === 'AbortError';
     console.error('solve failed', err);
