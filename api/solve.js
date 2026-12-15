@@ -201,10 +201,13 @@ export default async function handler(req, res) {
   // Jumlah opsi yang berupa gambar di halaman (dari panel); 0 bila opsinya teks.
   const imgOpts = hasImage ? Math.max(0, Math.min(8, Math.floor(Number(body?.opts) || 0))) : 0;
 
-  // Cache: soal yang sama persis dijawab langsung dari server, tanpa memanggil AI dan tanpa antrean.
+  // Cache: soal yang sama persis dijawab dari server tanpa memanggil AI. VIP langsung; user biasa menunggu cacheDelayMs
+  // (bawaan 5 dtk, dihitung termasuk antrean yang sudah dijalani).
   // Siapa pun yang pertama memanggil AI, yang lain memakai jawabannya. Soal bergambar: khusus VIP (lihat cacheKeys).
   const keys = cacheKeys(tier, text, hasImage ? image : '');
-  const sendCached = items => {
+  const sendCached = async (items, waitedMs = 0) => {
+    const rest = plan.cacheDelayMs - waitedMs;
+    if (rest > 0) await new Promise(r => setTimeout(r, rest));
     res.setHeader('X-Cache', 'HIT');
     return res.status(200).json({ items, src: null, queue: plan.delayMs });
   };
@@ -220,7 +223,7 @@ export default async function handler(req, res) {
     // Selama menunggu, user lain mungkin sudah menyimpan jawabannya.
     if (keys) {
       const cached = await cacheLookup(keys.read);
-      if (cached) return sendCached(cached);
+      if (cached) return sendCached(cached, plan.delayMs);
     }
   }
 
