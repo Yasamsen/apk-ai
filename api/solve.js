@@ -125,16 +125,23 @@ function finalize(it) {
 // Teks/opsi yang berbeda sedikit saja (mis. opsi diacak) sengaja menghasilkan kunci berbeda, supaya jawaban tidak salah pakai.
 // Soal bergambar: panel menaruh penanda "ref: ..." (sidik jari tiap gambar, sama untuk semua pengguna) di teks halaman,
 // jadi soal gambar yang sama dikenali walau layar/HP berbeda. Tangkapan layar hanya dipakai sebagai kunci bila penanda itu tidak ada.
-// Urutan baca: jawaban hasil membaca gambar (VIP) dulu karena paling akurat, lalu jawaban teks. Hasil VIP boleh dipakai
-// user biasa, tetapi tidak sebaliknya.
+// Soal bergambar (halaman memuat "[GAMBAR: ...]" atau ada tangkapan layar): user biasa tidak bisa membaca gambar, jawabannya
+// hanya tebakan, jadi cache gambar KHUSUS VIP: user biasa tidak membaca dan tidak menulis. Yang disimpan hanya jawaban VIP
+// hasil membaca gambar; VIP yang hanya mengirim teks boleh membacanya tetapi tidak menyimpan tebakan.
+// Soal teks biasa: jawaban user biasa dan VIP sama-sama disimpan dan dipakai bersama (VIP didahulukan bila dua-duanya ada).
 function cacheKeys(tier, text, image) {
   const stable = String(text || '').replace(/\b\d{1,2}:\d{2}:\d{2}\b/g, '');
+  const imgPage = Boolean(image) || /\[GAMBAR:/.test(stable);
   const pix = image && !/ref: [0-9a-z]+/.test(stable) ? createHash('sha256').update(image).digest('hex').slice(0, 24) : '';
   const base = `${stable}\u0000${pix}`;
-  const img = cacheKey('solve-img', base);
-  if (image) return { own: img, read: [img] };
-  const own = cacheKey(`solve-${tier}`, base);
-  return { own, read: tier === 'vip' ? [img, own] : [img, cacheKey('solve-vip', base), own] };
+  if (imgPage) {
+    if (tier !== 'vip') return null;
+    const img = cacheKey('solve-img', base);
+    return { own: image ? img : null, read: [img] };
+  }
+  const vipKey = cacheKey('solve-vip', base);
+  const userKey = cacheKey('solve-user', base);
+  return { own: tier === 'vip' ? vipKey : userKey, read: [vipKey, userKey] };
 }
 
 async function cacheLookup(keys) {
@@ -195,7 +202,7 @@ export default async function handler(req, res) {
   const imgOpts = hasImage ? Math.max(0, Math.min(8, Math.floor(Number(body?.opts) || 0))) : 0;
 
   // Cache: soal yang sama persis dijawab langsung dari server, tanpa memanggil AI dan tanpa antrean.
-  // Berlaku juga untuk soal bergambar: siapa pun yang pertama memanggil AI, yang lain memakai jawabannya.
+  // Siapa pun yang pertama memanggil AI, yang lain memakai jawabannya. Soal bergambar: khusus VIP (lihat cacheKeys).
   const keys = cacheKeys(tier, text, hasImage ? image : '');
   const sendCached = items => {
     res.setHeader('X-Cache', 'HIT');
@@ -254,7 +261,7 @@ export default async function handler(req, res) {
     }
     const items = parseItems(data?.choices?.[0]?.message?.content);
     if (!items) return { status: 502, body: { error: 'AI mengirim format yang tidak valid. Coba scan lagi.' } };
-    if (keys && items.length && items.every(it => it.answer)) await cacheSet(keys.own, { items });
+    if (keys && keys.own && items.length && items.every(it => it.answer)) await cacheSet(keys.own, { items });
     // queue = lama antrean (ms) yang dikenakan pada tingkatan ini; dipakai panel untuk menampilkan status hitung mundur.
     return { status: 200, body: { items, src: aiSource(result), queue: plan.delayMs } };
   };
