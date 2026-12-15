@@ -321,8 +321,12 @@
   }
   function openPanel() {
     if (mode === 'dock') return;
-    if (tucked) setTuck(false);
-    isOpen = true; setFabText('Y'); setMode('dock'); scrollDown();
+    var wasTucked = tucked;
+    if (wasTucked) setTuck(false);
+    isOpen = true; setFabText('Y');
+    // Bila tadi disembunyikan, tunggu animasi titik redup selesai (±220 ms) baru buka panel, supaya animasinya tidak menggeser panel.
+    if (!wasTucked) { setMode('dock'); scrollDown(); return; }
+    setTimeout(function () { if (isOpen && mode !== 'dock') { setMode('dock'); scrollDown(); } }, 300);
   }
   function closePanel() {
     if (mode !== 'dock') return;
@@ -973,7 +977,12 @@
   $('btnLog').addEventListener('click', function () { H.copy(logLines.join('\n') || '(log kosong)'); H.toast('Log disalin'); });
   $('btnClear').addEventListener('click', resetChat);
   $('btnClose').addEventListener('click', closePanel);
-  $('btnHide').addEventListener('click', function () { closePanel(); setTuck(true, true); });
+  $('btnHide').addEventListener('click', function () {
+    closePanel();
+    // Beri waktu aplikasi menata ulang jendela dari panel menjadi tombol melayang sebelum disembunyikan ke tepi layar.
+    // Tanpa jeda ini ukuran panel (lebar) terpakai dan tombol terlempar keluar layar.
+    setTimeout(function () { if (mode === 'fab') setTuck(true, true); }, 400);
+  });
   sendBtn.addEventListener('click', send);
 
   function resize() {
