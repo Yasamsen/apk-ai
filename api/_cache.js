@@ -13,9 +13,20 @@ const mem = new Map();
 const off = () => String(process.env.CACHE_OFF || '').trim() === '1';
 const version = () => String(process.env.CACHE_VERSION || '1').trim() || '1';
 
+// Nama baku dulu; bila tidak ada, terima juga nama berawalan yang dibuat Vercel Marketplace saat "custom prefix" diisi
+// (mis. APK_AI_KV_REST_API_URL). Token read-only (..._READ_ONLY_TOKEN) dan produk Upstash lain (Search) sengaja tidak cocok.
+function envByName(exact, suffixRe) {
+  const direct = exact.map(n => String(process.env[n] || '').trim()).find(Boolean);
+  if (direct) return direct;
+  for (const k of Object.keys(process.env).sort()) {
+    if (suffixRe.test(k) && String(process.env[k] || '').trim()) return String(process.env[k]).trim();
+  }
+  return '';
+}
+
 function redisCfg() {
-  const url = String(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim();
-  const token = String(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  const url = envByName(['UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL'], /(^|_)(UPSTASH_REDIS_REST_URL|KV_REST_API_URL)$/);
+  const token = envByName(['UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN'], /(^|_)(UPSTASH_REDIS_REST_TOKEN|KV_REST_API_TOKEN)$/);
   return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
 }
 
