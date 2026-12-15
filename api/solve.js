@@ -121,15 +121,20 @@ function finalize(it) {
   return out;
 }
 
-// Kunci cache: teks halaman tanpa jam hitung mundur (HH:MM:SS) yang berubah tiap detik, ditambah sidik jari gambar bila ada.
+// Kunci cache: teks halaman tanpa jam hitung mundur (HH:MM:SS) yang berubah tiap detik.
 // Teks/opsi yang berbeda sedikit saja (mis. opsi diacak) sengaja menghasilkan kunci berbeda, supaya jawaban tidak salah pakai.
-// Hasil VIP (penalaran lebih besar) boleh dipakai user biasa, tetapi tidak sebaliknya.
-function cacheKeys(tier, text, image, imgOpts) {
+// Soal bergambar: panel menaruh penanda "ref: ..." (sidik jari tiap gambar, sama untuk semua pengguna) di teks halaman,
+// jadi soal gambar yang sama dikenali walau layar/HP berbeda. Tangkapan layar hanya dipakai sebagai kunci bila penanda itu tidak ada.
+// Urutan baca: jawaban hasil membaca gambar (VIP) dulu karena paling akurat, lalu jawaban teks. Hasil VIP boleh dipakai
+// user biasa, tetapi tidak sebaliknya.
+function cacheKeys(tier, text, image) {
   const stable = String(text || '').replace(/\b\d{1,2}:\d{2}:\d{2}\b/g, '');
-  const img = image ? createHash('sha256').update(image).digest('hex').slice(0, 24) : '';
-  const base = `${stable}\u0000${img}\u0000${imgOpts}`;
+  const pix = image && !/ref: [0-9a-z]+/.test(stable) ? createHash('sha256').update(image).digest('hex').slice(0, 24) : '';
+  const base = `${stable}\u0000${pix}`;
+  const img = cacheKey('solve-img', base);
+  if (image) return { own: img, read: [img] };
   const own = cacheKey(`solve-${tier}`, base);
-  return { own, read: tier === 'vip' ? [own] : [own, cacheKey('solve-vip', base)] };
+  return { own, read: tier === 'vip' ? [img, own] : [img, cacheKey('solve-vip', base), own] };
 }
 
 async function cacheLookup(keys) {
@@ -190,8 +195,8 @@ export default async function handler(req, res) {
   const imgOpts = hasImage ? Math.max(0, Math.min(8, Math.floor(Number(body?.opts) || 0))) : 0;
 
   // Cache: soal yang sama persis dijawab langsung dari server, tanpa memanggil AI dan tanpa antrean.
-  // Halaman tanpa gambar yang memuat "[GAMBAR: ...]" tidak disimpan: isi gambarnya tidak terbaca, jadi jawabannya hanya tebakan.
-  const keys = hasImage || !/\[GAMBAR:/.test(text) ? cacheKeys(tier, text, hasImage ? image : '', imgOpts) : null;
+  // Berlaku juga untuk soal bergambar: siapa pun yang pertama memanggil AI, yang lain memakai jawabannya.
+  const keys = cacheKeys(tier, text, hasImage ? image : '');
   const sendCached = items => {
     res.setHeader('X-Cache', 'HIT');
     return res.status(200).json({ items, src: null, queue: plan.delayMs });
