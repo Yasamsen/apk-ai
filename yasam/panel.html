@@ -220,7 +220,7 @@
 
   /* ---------- Status Jalankan otomatis ---------- */
   // Lama antrean user biasa per soal (ms). Nilai awal = bawaan server; diperbarui dari jawaban /api/solve (field queue).
-  var QUEUE_MS = 3000, queueTick = null;
+  var QUEUE_MS = 3000, queueTick = null, runFromCache = false;
   function setRun(text, kind) {
     var bar = $('runBar'); if (!bar) return;
     bar.hidden = false;
@@ -504,9 +504,10 @@
     items.forEach(function (it) {
       if (it) { addCard(it, ++batchTotal, src); shown++; }
     });
+    runFromCache = !!(src && src.token === 'CACHE');
     if (runMode) runChain(items);
     if (!isOpen) {
-      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
+      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal' + (runFromCache ? ' (dari cache)' : '') + '. Ketuk tombol Yasam AI untuk melihat jawaban.'));
       H.badge(String(batchMode ? batchTotal : shown));
     }
   }
@@ -681,7 +682,7 @@
     runSkips = 0; runFail = 0;
     if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
     chainBusy = true;
-    setRun('Memilih jawaban…');
+    setRun(runFromCache ? '⚡ Dari cache · memilih jawaban…' : 'Memilih jawaban…');
     var curHash = lastHash;
     var n = 0;
     (function step() {

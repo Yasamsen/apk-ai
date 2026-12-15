@@ -300,7 +300,7 @@
   var runFail = 0, runSkips = 0, runNoChange = 0, runDog = null;
   var RUN_TRIES = 3, RUN_SKIP_MAX = 4, RUN_NOCHANGE_MAX = 4;
   var runChecked = 0;
-  var QUEUE_MS = 3000, queueTick = null;
+  var QUEUE_MS = 3000, queueTick = null, runFromCache = false;
 
   function scrollDown() { msgs.scrollTop = msgs.scrollHeight; }
 
@@ -618,9 +618,10 @@
     }
     var shown = 0;
     items.forEach(function (it) { if (it) { addCard(it, ++batchTotal, src); shown++; } });
+    runFromCache = !!(src && src.token === 'CACHE');
     if (runMode) runChain(items);
     if (!isOpen) {
-      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal. Ketuk tombol Yasam AI untuk melihat jawaban.'));
+      H.toast(batchMode ? ('Otomatis: ' + batchTotal + ' soal diproses.') : ('Ditemukan ' + shown + ' soal' + (runFromCache ? ' (dari cache)' : '') + '. Ketuk tombol Yasam AI untuk melihat jawaban.'));
       setFabText(String(batchMode ? batchTotal : shown));
     }
   }
@@ -803,7 +804,7 @@
     runSkips = 0; runFail = 0;
     if (runCount + picks.length > RUN_MAX) { stopRun('Berhenti: batas ' + RUN_MAX + ' soal tercapai.'); return; }
     chainBusy = true;
-    setRun('Memilih jawaban…');
+    setRun(runFromCache ? '⚡ Dari cache · memilih jawaban…' : 'Memilih jawaban…');
     var curHash = lastHash;
     var chain = Promise.resolve(true);
     picks.forEach(function (p) {
