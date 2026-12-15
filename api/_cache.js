@@ -66,6 +66,19 @@ export async function cacheGet(key) {
   }
 }
 
+// Beberapa permintaan untuk soal yang sama pada waktu bersamaan (mis. satu kelas membuka soal 1 serentak) cukup
+// memanggil AI sekali per instance: yang lain menunggu hasil yang sama. Tanpa Redis ini tidak melintasi instance.
+const inflight = new Map();
+export function coalesce(key, fn) {
+  if (off() || !key) return fn();
+  let p = inflight.get(key);
+  if (!p) {
+    p = Promise.resolve().then(fn).finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
 export async function cacheSet(key, value) {
   if (off() || !key) return;
   mem.set(key, { value, exp: Date.now() + MEM_TTL_MS });

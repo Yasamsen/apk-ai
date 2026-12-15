@@ -11,6 +11,7 @@ const list = name => String(process.env[name] || '').split(',').map(s => s.trim(
 
 // Lama tunggu user biasa (detik), bisa diatur dari Vercel tanpa ubah kode:
 //   USER_SCAN_DELAY_SEC (Scan soal + Jalankan otomatis, bawaan 3) dan USER_CHAT_DELAY_SEC (tanya AI, bawaan 5). Batas 0-20.
+// USER_CACHE_DELAY_SEC (bawaan 5) = lama tunggu user biasa bila jawabannya diambil dari cache; VIP selalu langsung.
 // Jeda ini dipaksa di server untuk SETIAP soal, jadi Jalankan otomatis user biasa ±3 detik/soal lebih lambat dari VIP.
 const sec = (name, def) => {
   const raw = process.env[name];
@@ -20,8 +21,8 @@ const sec = (name, def) => {
 
 // Pengaturan tiap tingkatan. Ubah di sini untuk menambah/mencabut fitur.
 export const PLANS = {
-  vip:  { solve: true, chat: true,  ocr: true,  delayMs: 0,    chatDelayMs: 0,    perMin: 120, reasoning: process.env.SOLVE_REASONING || 'medium' },
-  user: { solve: true, chat: true,  ocr: false, delayMs: sec('USER_SCAN_DELAY_SEC', 3), chatDelayMs: sec('USER_CHAT_DELAY_SEC', 5), perMin: 15,   reasoning: 'low' }
+  vip:  { solve: true, chat: true,  ocr: true,  delayMs: 0,    chatDelayMs: 0,    cacheDelayMs: 0, perMin: 120, reasoning: process.env.SOLVE_REASONING || 'medium' },
+  user: { solve: true, chat: true,  ocr: false, delayMs: sec('USER_SCAN_DELAY_SEC', 3), chatDelayMs: sec('USER_CHAT_DELAY_SEC', 5), cacheDelayMs: sec('USER_CACHE_DELAY_SEC', 5), perMin: 15,   reasoning: 'low' }
 };
 
 export function keysConfigured() {
