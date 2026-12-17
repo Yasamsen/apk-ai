@@ -3,7 +3,8 @@
 
 import { authorize, aiChain, callAi, aiSource } from './_tier.js';
 import { isMathy, verifyItem } from './_math.js';
-import { cacheKey, cacheGet, cacheSet, coalesce } from './_cache.js';
+import { cacheKey, cacheGet, cacheSet, coalesce, redisState } from './_cache.js';
+import { qStore, qLookup } from './_qindex.js';
 import { createHash } from 'node:crypto';
 
 const WINDOW_MS = 60_000;
@@ -205,27 +206,36 @@ export default async function handler(req, res) {
   // (bawaan 5 dtk, dihitung termasuk antrean yang sudah dijalani).
   // Siapa pun yang pertama memanggil AI, yang lain memakai jawabannya. Soal bergambar: khusus VIP (lihat cacheKeys).
   const keys = cacheKeys(tier, text, hasImage ? image : '');
-  const sendCached = async (items, waitedMs = 0) => {
+  const imgPage = hasImage || /\[GAMBAR:/.test(text);
+  const sendCached = async (hit, waitedMs = 0) => {
     const rest = plan.cacheDelayMs - waitedMs;
     if (rest > 0) await new Promise(r => setTimeout(r, rest));
     res.setHeader('X-Cache', 'HIT');
+    console.info(`[CACHE] HIT-${hit.how} tier=${tier} redis=${redisState()}`);
     // src.token "CACHE": panel menampilkan tanda "dari cache" (bukan label token AI).
-    return res.status(200).json({ items, src: { token: 'CACHE', provider: '', fallback: false, failed: [] }, cached: true, queue: plan.delayMs });
+    return res.status(200).json({ items: hit.items, src: { token: 'CACHE', provider: '', fallback: false, failed: [] }, cached: true, queue: plan.delayMs });
   };
-  if (keys) {
-    const cached = await cacheLookup(keys.read);
-    if (cached) return sendCached(cached);
-  }
+  // Cari di cache: teks halaman utuh dulu (cepat), lalu blok soal + opsi saja (tahan terhadap jam/penghitung/nama di halaman).
+  // Soal bergambar hanya memakai kunci utuh (isinya ada di gambar, bukan di teks).
+  const lookup = async () => {
+    if (!keys) return null;
+    const exact = await cacheLookup(keys.read);
+    if (exact) return { items: exact, how: 'exact' };
+    if (imgPage) return null;
+    const core = await qLookup(text).catch(() => null);
+    return core ? { items: core, how: 'core' } : null;
+  };
+  const first = await lookup();
+  if (first) return sendCached(first);
   res.setHeader('X-Cache', keys ? 'MISS' : 'BYPASS');
+  console.info(`[CACHE] ${keys ? 'MISS' : 'BYPASS'} tier=${tier} img=${imgPage} redis=${redisState()} baris=${text.split('\n').length}`);
 
   // User biasa menunggu antrean beberapa detik; VIP langsung diproses.
   if (plan.delayMs > 0) {
     await new Promise(r => setTimeout(r, plan.delayMs));
     // Selama menunggu, user lain mungkin sudah menyimpan jawabannya.
-    if (keys) {
-      const cached = await cacheLookup(keys.read);
-      if (cached) return sendCached(cached, plan.delayMs);
-    }
+    const later = await lookup();
+    if (later) return sendCached(later, plan.delayMs);
   }
 
   const controller = new AbortController();
@@ -265,7 +275,13 @@ export default async function handler(req, res) {
     }
     const items = parseItems(data?.choices?.[0]?.message?.content);
     if (!items) return { status: 502, body: { error: 'AI mengirim format yang tidak valid. Coba scan lagi.' } };
-    if (keys && keys.own && items.length && items.every(it => it.answer)) await cacheSet(keys.own, { items });
+    const complete = items.length > 0 && items.every(it => it.answer);
+    if (keys && keys.own && complete) await cacheSet(keys.own, { items });
+    // Indeks isi soal (soal teks): supaya halaman yang sama dengan jam/penghitung/nama berbeda tetap dikenali.
+    if (!imgPage && complete) {
+      const indexed = await qStore(text, items, tier).catch(() => false);
+      console.info(`[CACHE] SIMPAN tier=${tier} indeks=${indexed ? 'ya' : 'tidak'} redis=${redisState()}`);
+    }
     // queue = lama antrean (ms) yang dikenakan pada tingkatan ini; dipakai panel untuk menampilkan status hitung mundur.
     return { status: 200, body: { items, src: aiSource(result), queue: plan.delayMs } };
   };
