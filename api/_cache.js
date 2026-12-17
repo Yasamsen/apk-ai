@@ -31,9 +31,13 @@ function redisCfg() {
 }
 
 // Satu perintah Redis lewat REST; gagal/lambat dianggap tidak ada (cache hanyalah bonus, tidak boleh memperlambat jawaban).
+// Status Redis terakhir ('off' = tidak diisi, 'ok', 'timeout', 'http-NNN', 'error') untuk catatan log; tidak mengubah perilaku.
+let lastState = 'off';
+export const redisState = () => lastState;
+
 async function redis(cmd, ms = 900) {
   const cfg = redisCfg();
-  if (!cfg) return null;
+  if (!cfg) { lastState = 'off'; return null; }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
@@ -43,10 +47,12 @@ async function redis(cmd, ms = 900) {
       body: JSON.stringify(cmd),
       signal: ctl.signal
     });
-    if (!r.ok) return null;
+    if (!r.ok) { lastState = `http-${r.status}`; return null; }
     const j = await r.json().catch(() => null);
+    lastState = j && j.error ? 'error' : 'ok';
     return j && j.result !== undefined ? j.result : null;
-  } catch {
+  } catch (e) {
+    lastState = e && e.name === 'AbortError' ? 'timeout' : 'error';
     return null;
   } finally {
     clearTimeout(timer);
@@ -59,15 +65,17 @@ export function cacheKey(prefix, text) {
   return `${prefix}:v${version()}:${createHash('sha256').update(norm).digest('hex').slice(0, 40)}`;
 }
 
-export async function cacheGet(key) {
+// fresh: true = tanya Redis dulu (nilai yang bisa berubah, mis. daftar indeks yang diisi instance lain); memori hanya cadangan.
+export async function cacheGet(key, opts) {
   if (off() || !key) return null;
+  const fresh = Boolean(opts && opts.fresh) && Boolean(redisCfg());
   const m = mem.get(key);
-  if (m) {
+  if (m && !fresh) {
     if (m.exp > Date.now()) { mem.delete(key); mem.set(key, m); return m.value; }
     mem.delete(key);
   }
   const raw = await redis(['GET', key]);
-  if (!raw) return null;
+  if (!raw) return fresh && m && m.exp > Date.now() ? m.value : null;
   try {
     const value = JSON.parse(raw);
     mem.set(key, { value, exp: Date.now() + MEM_TTL_MS });
@@ -75,6 +83,33 @@ export async function cacheGet(key) {
   } catch {
     return null;
   }
+}
+
+// Banyak kunci sekaligus (satu perintah MGET). Dengan Redis, Redis yang ditanya dulu supaya isi yang ditulis instance lain
+// ikut terbaca; memori instance hanya dipakai bila Redis tidak diisi / gagal.
+export async function cacheMGet(keys) {
+  const out = keys.map(() => null);
+  if (off() || !keys.length) return out;
+  const useRedis = Boolean(redisCfg());
+  const need = [];
+  keys.forEach((k, i) => {
+    const m = mem.get(k);
+    if (m && m.exp > Date.now() && !useRedis) out[i] = m.value;
+    else need.push(i);
+  });
+  if (need.length && useRedis) {
+    const raw = await redis(['MGET', ...need.map(i => keys[i])], 1200);
+    need.forEach((i, n) => {
+      const r = Array.isArray(raw) ? raw[n] : null;
+      if (r) {
+        try { out[i] = JSON.parse(r); mem.set(keys[i], { value: out[i], exp: Date.now() + MEM_TTL_MS }); } catch { /* abaikan */ }
+      } else {
+        const m = mem.get(keys[i]);
+        if (m && m.exp > Date.now() && !Array.isArray(raw)) out[i] = m.value;   // Redis gagal: pakai memori
+      }
+    });
+  }
+  return out;
 }
 
 // Beberapa permintaan untuk soal yang sama pada waktu bersamaan (mis. satu kelas membuka soal 1 serentak) cukup
