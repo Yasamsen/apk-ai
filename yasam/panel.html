@@ -307,7 +307,7 @@
 
   function greet() {
     if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
-    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, Jalankan otomatis (jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal), dan tanya AI. Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP (tanpa antrean).', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, dan tanya AI. Jalankan otomatis, Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP.', 'a');
   }
 
   var greeted = null;
@@ -318,7 +318,7 @@
     TIER = t; VIP = t === 'vip';
     var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
     var show = VIP ? '' : 'none';
-    ['btnAuto', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    ['btnAuto', 'btnOcr', 'btnImg', 'btnRun'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
     // Kolom tanya tersedia untuk VIP dan user biasa (user biasa dengan antrean).
     var row = document.querySelector('.inputrow'); if (row) row.style.display = '';
     if (!VIP) auto = false;
@@ -425,7 +425,7 @@
     var pending = (manual || batchMode) ? add(VIP ? 'Memindai soal di halaman…' : 'Memindai soal… antrean pengguna biasa, tunggu beberapa detik.', 'a pending') : null;
     if (imgPage) { if (runMode) setRun(nOpts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar…'); startImageJob(text, pending, manual || batchMode, nOpts); return; }
     if (runMode) runSolveStatus();
-    post('solve', { text: text }).then(function (r) {
+    post('solve', { text: text, auto: runMode ? 1 : 0 }).then(function (r) {
       clearQueueTick();
       if (typeof r.queue === 'number') QUEUE_MS = r.queue;
       if (pending) pending.remove();
@@ -476,7 +476,7 @@
   function solveImage(job, b64, mime) {
     if (job.pending) job.pending.textContent = job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…';
     else if (job.show) job.pending = add(job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…', 'a pending');
-    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts }).then(function (r) {
+    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts, auto: runMode ? 1 : 0 }).then(function (r) {
       if (job.pending) job.pending.remove();
       scanBusy = false;
       showResults(r.items, job.show, r.src, true);
@@ -781,6 +781,7 @@
   });
   $('btnRun').addEventListener('click', function () {
     applyTier();
+    if (!VIP) { H.toast('Jalankan otomatis khusus VIP.'); return; }
     if (runMode) { stopRun('Dihentikan.'); return; }
     runMode = true; batchMode = true; chainBusy = false;
     batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;
