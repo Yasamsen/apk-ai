@@ -129,12 +129,12 @@ Ada dua tingkatan akses, diatur lewat Environment Variables di Vercel (key tidak
 | Variabel | Contoh nilai | Tingkatan |
 |---|---|---|
 | `APP_VIP_KEY` | `yasamdev` | VIP: semua fitur, tanpa antrean, batas 120 permintaan/menit |
-| `APP_ACCESS_KEY` | `travzz` | User biasa: **Scan soal** dan **Jalankan otomatis** (jeda ±3 detik per soal), **Soal berikutnya**, dan **tanya AI** (antre ±5 detik), batas 15 permintaan/menit |
+| `APP_ACCESS_KEY` | `travzz` | User biasa: **Scan soal** manual (jeda ±3 detik), **Soal berikutnya**, dan **tanya AI** (antre ±5 detik), batas 15 permintaan/menit. **Jalankan otomatis khusus VIP** |
 
 - Beberapa key per tingkatan dipisah koma, mis. `APP_ACCESS_KEY=travzz,budi123`. Hapus satu key untuk mencabut aksesnya.
 - User biasa tidak mendapat Auto scan, Salin teks layar/foto (OCR), dan membaca soal dari gambar. Pembatasan dipaksa di server, jadi tidak bisa dilewati dengan mengubah panel.
 - Ubah isi paket tiap tingkatan di `api/_tier.js` (objek `PLANS`: `solve`, `chat`, `ocr`, `delayMs`, `chatDelayMs`, `perMin`).
-- Lama tunggu user biasa diatur lewat Vercel: `USER_SCAN_DELAY_SEC` (Scan soal + Jalankan otomatis, bawaan 3) dan `USER_CHAT_DELAY_SEC` (tanya AI, bawaan 5), dalam detik, batas 0-20. Redeploy setelah mengubah.
+- Lama tunggu user biasa diatur lewat Vercel: `USER_SCAN_DELAY_SEC` (Scan soal manual, bawaan 3) dan `USER_CHAT_DELAY_SEC` (tanya AI, bawaan 5), dalam detik, batas 0-20. Redeploy setelah mengubah.
 - Jika kedua variabel kosong, gerbang key mati dan semua orang dianggap VIP.
 
 ### Token & model AI per tingkatan
@@ -220,15 +220,15 @@ Bila soal dan opsi A, B, C berada di dalam gambar, panel memotret layar (`captur
 Batas: hasil bergantung pada kejelasan gambar di layar dan struktur halaman; hitung ulang hanya berlaku bila jawabannya satu angka.
 
 
-## Jalankan otomatis untuk user biasa (dengan status)
-Tombol **Jalankan otomatis ▶** sekarang tersedia untuk semua tingkatan, dengan kecepatan berbeda:
+## Jalankan otomatis (khusus VIP)
+Tombol **Jalankan otomatis ▶** hanya untuk VIP. Untuk user biasa tombolnya disembunyikan di panel, dan server menolak permintaan yang ditandai `auto=1` dari user biasa (`plan.auto` di `api/_tier.js`, dicek di `api/solve.js`, balasan 403 "Jalankan otomatis khusus VIP.").
 
 | | VIP | User biasa |
 |---|---|---|
-| Antrean AI per soal | tidak ada (cepat) | ±3 detik (`USER_SCAN_DELAY_SEC`) |
+| Jalankan otomatis | bisa | tidak tersedia |
+| Antrean AI per soal (scan manual) | tidak ada (cepat) | ±3 detik (`USER_SCAN_DELAY_SEC`) |
 | Batas permintaan | 120/menit | 15/menit |
-| Soal bergambar (baca dari layar) | bisa | dilewati |
+| Soal bergambar (baca dari layar) | bisa | tidak tersedia |
 
-- Jeda user biasa dipaksa di server (`api/_tier.js` + `api/solve.js`), jadi tidak bisa dilewati dari sisi panel. Server juga mengirim lama antrean (`queue`) agar panel menampilkan hitung mundur yang sesuai.
-- Di atas daftar pesan muncul **bilah status** dengan lampu indikator, label tingkatan (`⚡ VIP · CEPAT` atau `USER · ±3 DTK`), dan jumlah soal. Tahapnya: Memindai soal, Antre pengguna biasa (hitung mundur, khusus user), AI menjawab soal, Memilih jawaban, Menunggu tombol lanjut, Pindah ke soal berikutnya, Mencoba lagi / Soal dilewati, lalu Dihentikan / Selesai / Berhenti.
-- Perubahan ada di `yasam/panel.html`, `api/_tier.js`, dan `api/solve.js`: cukup **deploy ulang Vercel**, tanpa build APK baru.
+- Di atas daftar pesan VIP muncul **bilah status** dengan lampu indikator, label tingkatan, dan jumlah soal. Tahapnya: Memindai soal, AI menjawab soal, Memilih jawaban, Menunggu tombol lanjut, Pindah ke soal berikutnya, Mencoba lagi / Soal dilewati, lalu Dihentikan / Selesai / Berhenti.
+- Perubahan tampilan ada di `yasam/panel.html` dan `yasam/shell.html`: cukup **deploy ulang Vercel**, tanpa build APK baru.

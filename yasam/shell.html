@@ -431,7 +431,7 @@
 
   function greet() {
     if (VIP) add('Halo! Aku Yasam AI, asisten buatan YasamDev. Tanyakan apa saja, aku bantu jawab.', 'a');
-    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, Jalankan otomatis (jeda ±' + Math.round(QUEUE_MS / 1000) + ' detik per soal), dan tanya AI. Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP (tanpa antrean).', 'a');
+    else add('Halo! Akun kamu: pengguna biasa. Tersedia Scan soal, Soal berikutnya, dan tanya AI. Jalankan otomatis, Auto scan, salin teks layar/foto, dan soal bergambar khusus VIP.', 'a');
   }
 
   var greeted = null;
@@ -440,7 +440,7 @@
     if (greeted === TIER) return;
     var tb = $('tierBadge'); if (tb) { tb.textContent = VIP ? '★ VIP' : 'USER'; tb.className = 'tb ' + (VIP ? 'vip' : 'usr'); }
     var show = VIP ? '' : 'none';
-    ['btnAuto', 'btnOcr', 'btnImg'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
+    ['btnAuto', 'btnOcr', 'btnImg', 'btnRun'].forEach(function (id) { var e = $(id); if (e) e.style.display = show; });
     if (!VIP) auto = false;
     else { try { auto = localStorage.getItem('yasam_auto') !== '0'; } catch (e) {} }
     refreshAuto();
@@ -537,7 +537,7 @@
       return;
     }
     if (runMode) runSolveStatus();
-    post('solve', { text: text }).then(function (r) {
+    post('solve', { text: text, auto: runMode ? 1 : 0 }).then(function (r) {
       clearQueueTick();
       if (typeof r.queue === 'number') QUEUE_MS = r.queue;
       if (pending) pending.remove();
@@ -590,7 +590,7 @@
     var label = job.opts >= 2 ? 'Membaca soal & opsi gambar…' : 'Membaca soal dari gambar layar…';
     if (job.pending) job.pending.textContent = label;
     else if (job.show) job.pending = add(label, 'a pending');
-    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts }).then(function (r) {
+    post('solve', { image: b64, mime: mime || 'image/jpeg', text: String(job.text || '').slice(0, 2000), opts: job.opts, auto: runMode ? 1 : 0 }).then(function (r) {
       if (job.pending) job.pending.remove();
       scanBusy = false;
       dbg('AI gambar: ' + (r.items || []).map(function (it) { return (it && it.answer) || '?'; }).join(','));
@@ -957,6 +957,7 @@
     scan(true);
   });
   $('btnRun').addEventListener('click', function () {
+    if (!VIP) { H.toast('Jalankan otomatis khusus VIP.'); return; }
     if (runMode) { stopRun('Dihentikan.'); return; }
     runMode = true; batchMode = true; chainBusy = false;
     batchSeen = Object.create(null); batchTotal = 0; runCount = 0; lastHash = 0;

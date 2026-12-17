@@ -184,6 +184,8 @@ export default async function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
+  // Jalankan otomatis khusus VIP: panel menandai permintaan dari mode otomatis dengan auto=1.
+  if (body?.auto && !plan.auto) return res.status(403).json({ error: 'Jalankan otomatis khusus VIP.' });
   const text = typeof body?.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
 
   // Soal berupa gambar (tangkapan layar): khusus VIP, sama seperti OCR.
